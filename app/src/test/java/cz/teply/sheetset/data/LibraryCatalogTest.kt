@@ -57,17 +57,40 @@ class LibraryCatalogTest {
 
     @Test
     fun `reorder scores atomically preserves every occurrence`() {
-        val original = LibraryCatalog(
-            setlists = listOf(Setlist("set-1", "Show", listOf("a", "b", "a"))),
-        )
+        val displayed = Setlist("set-1", "Show", listOf("a", "b", "a"))
+        val original = LibraryCatalog(setlists = listOf(displayed)).renameSetlist(displayed.id, "Encore")
 
         assertEquals(
-            listOf("a", "a", "b"),
-            original.reorderScores("set-1", listOf("a", "a", "b"))
-                .setlists.single().scoreIds,
+            Setlist("set-1", "Encore", listOf("a", "a", "b")),
+            original.reorderScores(displayed, listOf("a", "a", "b")).setlists.single(),
         )
         assertThrows(IllegalArgumentException::class.java) {
-            original.reorderScores("set-1", listOf("a", "b", "b"))
+            original.reorderScores(displayed, listOf("a", "b", "b"))
+        }
+    }
+
+    @Test
+    fun `stale reorder cannot replace a newer order of the same occurrences`() {
+        val displayed = Setlist("set-1", "Show", listOf("a", "b", "a"))
+        val catalog = LibraryCatalog(setlists = listOf(displayed))
+        val updated = catalog.reorderScores(displayed, listOf("b", "a", "a"))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            updated.reorderScores(displayed, listOf("a", "a", "b"))
+        }
+        val refreshed = updated.setlists.single()
+        val retry = updated.reorderScores(refreshed, listOf("a", "a", "b"))
+        assertEquals(listOf("a", "a", "b"), retry.setlists.single().scoreIds)
+    }
+
+    @Test
+    fun `stale remove cannot delete the song moved into the selected row`() {
+        val displayed = Setlist("set-1", "Show", listOf("a", "b", "a"))
+        val catalog = LibraryCatalog(setlists = listOf(displayed))
+        val updated = catalog.reorderScores(displayed, listOf("b", "a", "a"))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            updated.removeScoreFromSetlist(displayed, 1)
         }
     }
 
@@ -88,6 +111,19 @@ class LibraryCatalogTest {
     }
 
     @Test
+    fun `a batch must fit in the remaining setlist space including duplicate scores`() {
+        val score = Score("s", "Song", "s.pdf", 1, 0)
+        val setlist = Setlist("set", "Show", List(MAX_SETLIST_ENTRIES - 2) { score.id })
+        val catalog = LibraryCatalog(listOf(score), listOf(setlist))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            catalog.addScoresToSetlist(setlist.id, List(3) { score.id })
+        }
+        val updated = catalog.addScoresToSetlist(setlist.id, listOf(score.id, score.id))
+        assertEquals(MAX_SETLIST_ENTRIES, updated.setlists.single().scoreIds.size)
+    }
+
+    @Test
     fun `setlist can be renamed and deleted`() {
         val catalog = LibraryCatalog().createSetlist("Show", "set-1")
 
@@ -99,15 +135,14 @@ class LibraryCatalogTest {
 
     @Test
     fun `score occurrence can be removed from setlist`() {
-        val catalog = LibraryCatalog(
-            setlists = listOf(Setlist("set-1", "Show", listOf("a", "b", "a"))),
-        )
+        val displayed = Setlist("set-1", "Show", listOf("a", "b", "a"))
+        val catalog = LibraryCatalog(setlists = listOf(displayed))
 
         assertEquals(
             listOf("a", "a"),
-            catalog.removeScoreFromSetlist("set-1", 1).setlists.single().scoreIds,
+            catalog.removeScoreFromSetlist(displayed, 1).setlists.single().scoreIds,
         )
-        assertEquals(catalog, catalog.removeScoreFromSetlist("set-1", 9))
+        assertEquals(catalog, catalog.removeScoreFromSetlist(displayed, 9))
     }
 
     @Test

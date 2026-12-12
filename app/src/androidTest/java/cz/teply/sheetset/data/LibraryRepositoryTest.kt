@@ -668,12 +668,21 @@ class LibraryRepositoryTest {
             repository.addScoreToSetlist(setlist.id, scoreId)
         }
 
-        repository.reorderScores(setlist.id, listOf(first.id, first.id, second.id))
+        val other = LibraryRepository(root)
+        val displayed = other.load().setlists.single()
+        repository.reorderScores(displayed, listOf(first.id, first.id, second.id))
 
-        assertEquals(
-            listOf(first.id, first.id, second.id),
-            LibraryRepository(root).load().setlists.single().scoreIds,
-        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { other.reorderScores(displayed, listOf(second.id, first.id, first.id)) }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { other.removeScoreFromSetlist(displayed, 1) }
+        }
+        val refreshed = other.load().setlists.single()
+        assertEquals(listOf(first.id, first.id, second.id), refreshed.scoreIds)
+
+        other.removeScoreFromSetlist(refreshed, 2)
+        assertEquals(listOf(first.id, first.id), repository.load().setlists.single().scoreIds)
     }
 
     @Test

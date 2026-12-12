@@ -821,7 +821,7 @@ private fun TwoPageReader(
             AndroidView(
                 modifier = Modifier.weight(1f).fillMaxSize()
                     .semantics { contentDescription = pageLabel },
-                factory = { context -> PdfPageView(context) },
+                factory = { context -> PdfPageView(context, twoPage = true) },
                 update = { view ->
                     view.tool = ReaderTool.VIEW
                     view.annotations = reader.annotations.pages[pageIndex].orEmpty()

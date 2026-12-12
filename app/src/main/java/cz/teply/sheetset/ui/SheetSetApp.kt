@@ -64,6 +64,7 @@ import cz.teply.sheetset.R
 import cz.teply.sheetset.data.BACKUP_FILE_BASENAME
 import cz.teply.sheetset.data.MAX_TITLE_LENGTH
 import cz.teply.sheetset.data.Score
+import cz.teply.sheetset.data.Setlist
 import cz.teply.sheetset.pdf.DocumentAnnotations
 import cz.teply.sheetset.settings.AppSettings
 import cz.teply.sheetset.settings.ReaderLayout
@@ -91,8 +92,8 @@ data class SheetSetActions(
     val updateScoreLabels: (String, List<String>) -> Unit = { _, _ -> },
     val updateSetlistLabels: (String, List<String>) -> Unit = { _, _ -> },
     val addScores: (String, List<String>) -> Unit = { _, _ -> },
-    val removeScore: (String, Int) -> Unit = { _, _ -> },
-    val reorderScores: (String, List<String>) -> Unit = { _, _ -> },
+    val removeScore: (Setlist, Int) -> Unit = { _, _ -> },
+    val reorderScores: (Setlist, List<String>) -> Unit = { _, _ -> },
     val updateSettings: (AppSettings) -> Unit = {},
     val selectLanguage: (String?) -> Unit = {},
     val createBackup: (Uri) -> Unit = {},

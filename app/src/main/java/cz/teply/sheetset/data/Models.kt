@@ -111,21 +111,37 @@ data class LibraryCatalog(
         setlists = setlists.filterNot { it.id == setlistId },
     )
 
-    fun addScoreToSetlist(setlistId: String, scoreId: String): LibraryCatalog {
-        require(scores.any { it.id == scoreId }) { "Score does not exist" }
+    fun addScoreToSetlist(setlistId: String, scoreId: String): LibraryCatalog =
+        addScoresToSetlist(setlistId, listOf(scoreId))
+
+    fun addScoresToSetlist(setlistId: String, scoreIds: List<String>): LibraryCatalog {
+        if (scoreIds.isEmpty()) return this
+        require(scoreIds.size <= MAX_SETLIST_ENTRIES) { "Setlist has too many entries" }
+        val missing = scoreIds.toHashSet()
+        for (score in scores) {
+            missing.remove(score.id)
+            if (missing.isEmpty()) break
+        }
+        require(missing.isEmpty()) { "Score does not exist" }
         require(setlists.any { it.id == setlistId }) { "Setlist does not exist" }
         return copy(setlists = setlists.map { setlist ->
-            if (setlist.id == setlistId) setlist.copy(scoreIds = setlist.scoreIds + scoreId)
+            if (setlist.id == setlistId) setlist.copy(scoreIds = setlist.scoreIds + scoreIds)
             else setlist
         })
     }
 
-    fun removeScoreFromSetlist(setlistId: String, index: Int): LibraryCatalog {
-        val setlist = setlists.firstOrNull { it.id == setlistId } ?: return this
+    private fun requireCurrentOrder(displayed: Setlist): Setlist {
+        val current = setlists.firstOrNull { it.id == displayed.id }
+        require(current != null && current.scoreIds == displayed.scoreIds) { "Setlist order changed" }
+        return current
+    }
+
+    fun removeScoreFromSetlist(displayed: Setlist, index: Int): LibraryCatalog {
+        val setlist = requireCurrentOrder(displayed)
         if (index !in setlist.scoreIds.indices) return this
         val remaining = setlist.scoreIds.toMutableList().apply { removeAt(index) }
         return copy(setlists = setlists.map { current ->
-            if (current.id == setlistId) current.copy(scoreIds = remaining) else current
+            if (current.id == setlist.id) current.copy(scoreIds = remaining) else current
         })
     }
 
@@ -148,15 +164,15 @@ data class LibraryCatalog(
         })
     }
 
-    fun reorderScores(setlistId: String, scoreIds: List<String>): LibraryCatalog {
-        val setlist = setlists.firstOrNull { it.id == setlistId } ?: return this
+    fun reorderScores(displayed: Setlist, scoreIds: List<String>): LibraryCatalog {
+        val setlist = requireCurrentOrder(displayed)
         require(
             setlist.scoreIds.groupingBy { it }.eachCount() ==
                 scoreIds.groupingBy { it }.eachCount(),
         ) { "Reordered scores must preserve every occurrence" }
         if (setlist.scoreIds == scoreIds) return this
         return copy(setlists = setlists.map { current ->
-            if (current.id == setlistId) current.copy(scoreIds = scoreIds.toList()) else current
+            if (current.id == setlist.id) current.copy(scoreIds = scoreIds.toList()) else current
         })
     }
 

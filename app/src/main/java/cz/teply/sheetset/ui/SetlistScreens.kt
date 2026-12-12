@@ -365,10 +365,8 @@ fun SetlistDetail(
     var addDialog by rememberSaveable(setlist.id) { mutableStateOf(false) }
     var editing by rememberSaveable(setlist.id) { mutableStateOf(false) }
     val scoreById = remember(scores) { scores.associateBy(Score::id) }
-    val displayedScores = remember(setlist.id) {
-        mutableStateListOf<SetlistScoreEntry>().apply {
-            addAll(setlist.scoreIds.toSetlistEntries())
-        }
+    val displayedScores = remember(setlist.id, setlist.scoreIds) {
+        setlist.scoreIds.toSetlistEntries().toMutableStateList()
     }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -378,33 +376,27 @@ fun SetlistDetail(
     var dragOrigin by remember { mutableIntStateOf(-1) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     var dragPointerY by remember { mutableFloatStateOf(0f) }
-    var dragSource by remember { mutableStateOf<List<SetlistScoreEntry>>(emptyList()) }
+    var dragSource by remember { mutableStateOf<Setlist?>(null) }
     var draggedKey by remember { mutableStateOf<String?>(null) }
     var autoScrollJob by remember { mutableStateOf<Job?>(null) }
     var autoScrollDelta by remember { mutableFloatStateOf(0f) }
     val interactionEnabled = !busy
 
-    LaunchedEffect(setlist.scoreIds, busy) {
-        if (!busy && dragOrigin < 0) {
-            displayedScores.clear()
-            displayedScores.addAll(setlist.scoreIds.toSetlistEntries())
-        }
-    }
-
     fun requestReorder(fromIndex: Int, toIndex: Int) {
-        if (!interactionEnabled || fromIndex == toIndex) return
-        val scoreIds = displayedScores.toList().moved(fromIndex, toIndex).map(SetlistScoreEntry::scoreId)
+        if (!interactionEnabled || dragSource != null || fromIndex == toIndex) return
+        val scoreIds = setlist.scoreIds.moved(fromIndex, toIndex)
         if (scoreIds == setlist.scoreIds) return
-        actions.reorderScores(setlist.id, scoreIds)
+        actions.reorderScores(setlist, scoreIds)
     }
 
     fun updateDragPreview() {
-        val from = dragOrigin.takeIf { it >= 0 } ?: return
+        val source = dragSource ?: return
+        if (source.id != setlist.id || source.scoreIds != setlist.scoreIds) return
         val target = targetIndexForDrag(
-            origin = from,
+            origin = dragOrigin,
             distance = dragOffset,
             rowHeight = rowHeight,
-            lastIndex = dragSource.lastIndex,
+            lastIndex = source.scoreIds.lastIndex,
         )
         val current = draggedIndex
         if (target == current) return
@@ -440,13 +432,14 @@ fun SetlistDetail(
 
     fun finishDrag(commit: Boolean) {
         stopAutoScroll()
+        val source = dragSource ?: return
         val from = dragOrigin
         val to = draggedIndex
         val scoreIds = displayedScores.map(SetlistScoreEntry::scoreId)
-        if (commit && from != to && from in setlist.scoreIds.indices &&
-            to in setlist.scoreIds.indices && scoreIds != setlist.scoreIds
+        if (commit && interactionEnabled && source.id == setlist.id &&
+            source.scoreIds == setlist.scoreIds && from != to && scoreIds != source.scoreIds
         ) {
-            actions.reorderScores(setlist.id, scoreIds)
+            actions.reorderScores(source, scoreIds)
         }
         displayedScores.clear()
         displayedScores.addAll(setlist.scoreIds.toSetlistEntries())
@@ -454,8 +447,12 @@ fun SetlistDetail(
         dragOrigin = -1
         dragOffset = 0f
         dragPointerY = 0f
-        dragSource = emptyList()
+        dragSource = null
         draggedKey = null
+    }
+
+    LaunchedEffect(setlist.id, setlist.scoreIds, busy) {
+        if (dragSource != null) finishDrag(commit = false)
     }
 
     fun exitEditing() {
@@ -535,7 +532,7 @@ fun SetlistDetail(
                                 dragKey = entry.key,
                                 index = index,
                                 editing = editing,
-                                enabled = interactionEnabled,
+                                enabled = interactionEnabled && (draggedKey == null || entry.key == draggedKey),
                                 dragging = entry.key == draggedKey,
                                 dragOffset = if (entry.key == draggedKey) {
                                     dragOffset - (draggedIndex - dragOrigin) * rowHeight
@@ -547,14 +544,14 @@ fun SetlistDetail(
                                     val item = listState.layoutInfo.visibleItemsInfo
                                         .firstOrNull { it.key == entry.key } ?: return@start
                                     rowHeight = item.size.toFloat()
-                                    dragSource = displayedScores.toList()
+                                    dragSource = setlist
                                     draggedKey = entry.key
                                     draggedIndex = index
                                     dragOrigin = index
                                     dragOffset = 0f
                                     dragPointerY = item.offset + item.size / 2f
                                 },
-                                onDrag = ::dragBy,
+                                onDrag = { amount -> dragBy(amount) },
                                 onDragEnd = { finishDrag(commit = true) },
                                 onDragCancel = { finishDrag(commit = false) },
                                 onMove = { target -> requestReorder(index, target) },
@@ -683,11 +680,11 @@ private fun SetlistScoreRow(
         )
         if (editing) {
             val accessibilityActions = buildList {
-                if (enabled && index > 0) add(CustomAccessibilityAction(up) {
+                if (enabled && !dragging && index > 0) add(CustomAccessibilityAction(up) {
                     onMove(index - 1)
                     true
                 })
-                if (enabled && index < setlist.scoreIds.lastIndex) {
+                if (enabled && !dragging && index < setlist.scoreIds.lastIndex) {
                     add(CustomAccessibilityAction(down) {
                         onMove(index + 1)
                         true
@@ -720,8 +717,8 @@ private fun SetlistScoreRow(
             }
             IconButton(
                 modifier = Modifier.semantics { contentDescription = remove },
-                enabled = enabled,
-                onClick = { actions.removeScore(setlist.id, index) },
+                enabled = enabled && !dragging,
+                onClick = { actions.removeScore(setlist, index) },
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_delete_24),

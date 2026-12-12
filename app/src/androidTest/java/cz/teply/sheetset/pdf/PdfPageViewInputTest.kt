@@ -159,6 +159,69 @@ class PdfPageViewInputTest {
     }
 
     @Test
+    fun adjacentReaderTurnsDrawTheRequestedPageInTheSameFrame() {
+        val score = createPdf(ApplicationProvider.getApplicationContext(), secondPageColor = Color.RED)
+        try {
+            scenario.onActivity { view.showPage(score, 0) }
+            awaitRenderedPage()
+            awaitRenderQueue()
+            scenario.onActivity {
+                view.showPage(score, 1)
+                assertEquals(Color.RED, drawCenterPixel())
+                view.showPage(score, 0)
+                assertEquals(PDF_COLOR.argb, drawCenterPixel())
+                view.showPage(source, 1)
+                assertEquals(Color.rgb(18, 18, 18), drawCenterPixel())
+            }
+            awaitRenderedPage()
+        } finally {
+            score.delete()
+        }
+    }
+
+    @Test
+    fun immediateTurnUsesTheQueuedPageInsteadOfRenderingItTwice() {
+        val queue = renderQueue()
+        val marker = java.util.concurrent.CountDownLatch(1)
+        var pixel = Color.TRANSPARENT
+        scenario.onActivity {
+            view.tool = ReaderTool.PEN
+            view.tool = ReaderTool.VIEW
+            // This marker travels behind the preparation but ahead of any second render.
+            queue.execute {
+                view.post {
+                    pixel = drawCenterPixel()
+                    marker.countDown()
+                }
+            }
+            view.showPage(source, 1)
+        }
+        assertTrue(marker.await(5, TimeUnit.SECONDS))
+        assertEquals(PDF_COLOR.argb, pixel)
+    }
+
+    @Test
+    fun spreadPreparesTheNextPageOnTheSameSide() {
+        val score = createPdf(ApplicationProvider.getApplicationContext(), secondPageColor = Color.RED,
+            thirdPageColor = Color.GREEN)
+        try {
+            scenario.onActivity { activity ->
+                view = PdfPageView(activity, twoPage = true)
+                activity.setContentView(view)
+                view.showPage(score, 0)
+            }
+            awaitRenderedPage()
+            awaitRenderQueue()
+            scenario.onActivity {
+                view.showPage(score, 2)
+                assertEquals(Color.GREEN, drawCenterPixel())
+            }
+        } finally {
+            score.delete()
+        }
+    }
+
+    @Test
     fun changingPageOrSourceClearsBitmapAndCancelsStroke() {
         val replacement = createPdf(ApplicationProvider.getApplicationContext())
         val added = mutableListOf<PageAnnotation>()
@@ -175,13 +238,7 @@ class PdfPageViewInputTest {
                 send(event(downTime, downTime + 10, MotionEvent.ACTION_MOVE, Pointer(0, FINGER, end)))
                 scenario.onActivity {
                     view.showPage(file, index)
-                    val output = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-                    try {
-                        view.draw(Canvas(output))
-                        assertEquals(Color.rgb(18, 18, 18), output.getPixel(view.width / 2, view.height / 2))
-                    } finally {
-                        output.recycle()
-                    }
+                    assertEquals(Color.rgb(18, 18, 18), drawCenterPixel())
                     val up = event(downTime, downTime + 20, MotionEvent.ACTION_UP, Pointer(0, FINGER, end))
                     view.dispatchTouchEvent(up)
                     up.recycle()
@@ -1058,13 +1115,17 @@ class PdfPageViewInputTest {
 
     private fun awaitRenderQueue() {
         instrumentation.waitForIdleSync()
+        renderQueue().submit(Runnable {}).get(5, TimeUnit.SECONDS)
+        instrumentation.waitForIdleSync()
+    }
+
+    private fun renderQueue(): ExecutorService {
         lateinit var executor: ExecutorService
         scenario.onActivity {
             executor = PdfPageView::class.java.getDeclaredField("executor")
                 .apply { isAccessible = true }.get(view) as ExecutorService
         }
-        executor.submit(Runnable {}).get(5, TimeUnit.SECONDS)
-        instrumentation.waitForIdleSync()
+        return executor
     }
 
     private fun renderedBitmap(): Bitmap {
@@ -1086,13 +1147,18 @@ class PdfPageViewInputTest {
 
     private fun pageCenterColor(): Int {
         var color = Color.TRANSPARENT
-        scenario.onActivity {
-            val output = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        scenario.onActivity { color = drawCenterPixel() }
+        return color
+    }
+
+    private fun drawCenterPixel(): Int {
+        val output = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        return try {
             view.draw(Canvas(output))
-            color = output.getPixel(view.width / 2, view.height / 2)
+            output.getPixel(view.width / 2, view.height / 2)
+        } finally {
             output.recycle()
         }
-        return color
     }
 
     private fun viewport(): PdfViewport {
@@ -1208,13 +1274,14 @@ class PdfPageViewInputTest {
         context: Context,
         pageHeight: Int = 300,
         secondPageColor: Int = PDF_COLOR.argb,
+        thirdPageColor: Int? = null,
     ): File {
         val file = File(context.cacheDir, "input-${UUID.randomUUID()}.pdf")
         val document = PdfDocument()
         try {
-            repeat(2) { index ->
+            listOfNotNull(PDF_COLOR.argb, secondPageColor, thirdPageColor).forEachIndexed { index, color ->
                 val page = document.startPage(PdfDocument.PageInfo.Builder(300, pageHeight, index + 1).create())
-                page.canvas.drawColor(if (index == 0) PDF_COLOR.argb else secondPageColor)
+                page.canvas.drawColor(color)
                 document.finishPage(page)
             }
             file.outputStream().use(document::writeTo)

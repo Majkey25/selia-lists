@@ -466,8 +466,8 @@ class SheetSetFlowTest {
                     setlist = catalog.setlists.single(),
                     scores = catalog.scores,
                     actions = SheetSetActions(
-                        removeScore = { id, index -> catalog = catalog.removeScoreFromSetlist(id, index) },
-                        reorderScores = { id, ids -> catalog = catalog.reorderScores(id, ids) },
+                        removeScore = { setlist, index -> catalog = catalog.removeScoreFromSetlist(setlist, index) },
+                        reorderScores = { setlist, ids -> catalog = catalog.reorderScores(setlist, ids) },
                     ),
                     busy = busy,
                     onBack = {},
@@ -511,6 +511,40 @@ class SheetSetFlowTest {
     }
 
     @Test
+    fun refreshedOrderCancelsDragBeforeRelease() {
+        val scores = (1..3).map { Score("score-$it", "Song $it", "score-$it.pdf", 1, 1L) }
+        var setlist by mutableStateOf(Setlist("set-1", "Show", scores.map(Score::id)))
+        var writes = 0
+        composeRule.setContent {
+            SheetSetTheme {
+                SetlistDetail(
+                    setlist = setlist,
+                    scores = scores,
+                    actions = SheetSetActions(reorderScores = { _, _ -> writes++ }),
+                    busy = false,
+                    onBack = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("Edit order").performClick()
+        val handles = composeRule.onAllNodesWithContentDescription("Reorder", useUnmergedTree = true)
+        handles[0].performTouchInput {
+            down(center)
+            moveTo(center.copy(y = center.y + height * 1.5f))
+        }
+        composeRule.onAllNodesWithContentDescription("Remove")[0].assertIsNotEnabled()
+        composeRule.runOnIdle { setlist = setlist.copy(scoreIds = setlist.scoreIds.reversed()) }
+        handles[0].performTouchInput { up() }
+
+        composeRule.runOnIdle { assertEquals(0, writes) }
+        composeRule.onAllNodesWithContentDescription("Remove")[0].assertIsEnabled()
+        assertTrue(
+            composeRule.onNodeWithText("Song 3").fetchSemanticsNode().boundsInRoot.top <
+                composeRule.onNodeWithText("Song 1").fetchSemanticsNode().boundsInRoot.top,
+        )
+    }
+
+    @Test
     fun failedReorderWithoutBusyEmissionRestoresOrderAndAllowsRetry() {
         val first = Score("score-1", "First song", "score-1.pdf", 2, 1L)
         val second = Score("score-2", "Second song", "score-2.pdf", 2, 2L)
@@ -526,10 +560,10 @@ class SheetSetFlowTest {
                 SetlistDetail(
                     setlist = catalog.setlists.single(),
                     scores = catalog.scores,
-                    actions = SheetSetActions(reorderScores = { id, ids ->
+                    actions = SheetSetActions(reorderScores = { setlist, ids ->
                         attempts++
                         // The first write fails before loading reaches a rendered frame.
-                        if (attempts > 1) catalog = catalog.reorderScores(id, ids)
+                        if (attempts > 1) catalog = catalog.reorderScores(setlist, ids)
                     }),
                     busy = false,
                     onBack = {},

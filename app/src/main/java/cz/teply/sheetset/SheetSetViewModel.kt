@@ -14,6 +14,7 @@ import cz.teply.sheetset.data.NewerBackupVersionException
 import cz.teply.sheetset.data.Bookmark
 import cz.teply.sheetset.data.PdfImport
 import cz.teply.sheetset.data.Score
+import cz.teply.sheetset.data.Setlist
 import cz.teply.sheetset.pdf.DocumentAnnotations
 import cz.teply.sheetset.pdf.PageAnnotation
 import cz.teply.sheetset.pdf.PdfExporter
@@ -111,12 +112,12 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
         repository.addScoresToSetlist(setlistId, scoreIds)
     }
 
-    fun removeScore(setlistId: String, index: Int) = launchAction {
-        repository.removeScoreFromSetlist(setlistId, index)
+    fun removeScore(displayed: Setlist, index: Int) = launchAction {
+        repository.removeScoreFromSetlist(displayed, index)
     }
 
-    fun reorderScores(setlistId: String, scoreIds: List<String>) = launchAction {
-        repository.reorderScores(setlistId, scoreIds)
+    fun reorderScores(displayed: Setlist, scoreIds: List<String>) = launchAction {
+        repository.reorderScores(displayed, scoreIds)
     }
 
     fun updateSettings(settings: AppSettings) {

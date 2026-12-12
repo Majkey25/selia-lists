@@ -40,10 +40,22 @@ internal class PdfPageRenderer : AutoCloseable {
             sourceLength = length
             sourceModified = modified
         }
+        return requireNotNull(renderOpenPage(index, viewWidth, viewHeight, pageFit, zoom, Long.MAX_VALUE))
+    }
+
+    fun renderOpenPage(
+        index: Int,
+        viewWidth: Int,
+        viewHeight: Int,
+        pageFit: PageFit,
+        zoom: Float,
+        byteLimit: Long,
+    ): RenderedPdfPage? {
         val document = requireNotNull(renderer)
-        require(index in 0 until document.pageCount)
+        if (index !in 0 until document.pageCount) return null
         return document.openPage(index).use { page ->
             val size = pdfPageRasterSize(page.width, page.height, viewWidth, viewHeight, pageFit, zoom)
+            if (size.width.toLong() * size.height * 4 > byteLimit) return null
             val bitmap = createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
             try {
                 bitmap.eraseColor(Color.WHITE)

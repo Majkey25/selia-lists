@@ -9,6 +9,7 @@ import cz.teply.sheetset.settings.PageFit
 import java.io.File
 import java.util.UUID
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -22,6 +23,15 @@ class PdfPageRendererTest {
         try {
             PdfPageRenderer().use { renderer ->
                 assertPage(renderer, first, 0, Color.BLUE)
+                val bytes = 720L * 1019 * 4
+                assertNull(renderer.renderOpenPage(1, 720, 1280, PageFit.PAGE, 1f, bytes - 1))
+                assertNull(renderer.renderOpenPage(2, 720, 1280, PageFit.PAGE, 1f, bytes))
+                val neighbor = requireNotNull(renderer.renderOpenPage(1, 720, 1280, PageFit.PAGE, 1f, bytes))
+                try {
+                    assertEquals(Color.RED, neighbor.bitmap.getPixel(360, 509))
+                } finally {
+                    neighbor.bitmap.recycle()
+                }
                 assertPage(renderer, first, 1, Color.RED)
                 assertPage(renderer, replacement, 0, Color.GREEN)
                 renderer.close()

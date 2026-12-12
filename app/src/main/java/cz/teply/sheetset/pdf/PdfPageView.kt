@@ -43,7 +43,7 @@ enum class ReaderTool {
     ERASER,
 }
 
-class PdfPageView(context: Context) : View(context) {
+class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
     private data class TextGesture(
         val original: PlainTextAnnotation,
         val stored: PlainTextAnnotation,
@@ -59,6 +59,14 @@ class PdfPageView(context: Context) : View(context) {
 
     private var executor = Executors.newSingleThreadExecutor()
     private var renderer = PdfPageRenderer()
+    // A spread has two views, each advancing two pages. Keep only the adjacent turns.
+    private val pageStep = if (twoPage) 2 else 1
+    private val neighborBytes = minOf(8L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 24)
+    private val neighbors = mutableMapOf<Int, Neighbor>()
+    private class Neighbor(var page: RenderedPdfPage? = null) {
+        @Volatile var discarded = false
+        var requestedAt: Int? = null
+    }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val pagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
@@ -140,6 +148,7 @@ class PdfPageView(context: Context) : View(context) {
             if (field == value) return
             field = value
             cancelPointerGesture()
+            if (value == ReaderTool.VIEW) prepareNeighbors() else clearNeighbors()
         }
     var editorSettings = AnnotationEditorSettings.defaults()
     var activeDrawingPreset = editorSettings.presets.first()
@@ -235,7 +244,7 @@ class PdfPageView(context: Context) : View(context) {
         }
 
     fun showPage(file: File, index: Int, zoom: Float = requestedZoom) {
-        if (source == file && pageIndex == index) {
+        if (source === file && pageIndex == index) {
             if (requestedZoom != zoom) {
                 requestedZoom = zoom
                 resetViewport(zoom)
@@ -247,16 +256,32 @@ class PdfPageView(context: Context) : View(context) {
         }
         generation++
         cancelPointerGesture()
-        bitmap?.recycle()
+        // A reader session holds the same immutable score file. A reopen, even at the
+        // same path, must go through the renderer's document checks.
+        val turning = source === file && tool == ReaderTool.VIEW && abs(index - pageIndex) == pageStep
+        val incoming = if (turning) neighbors.remove(index) else null
+        val prepared = incoming?.page
+        clearNeighbors()
+        bitmap?.let { previous ->
+            if (turning && previous.allocationByteCount <= neighborBytes) {
+                neighbors[pageIndex] = Neighbor(RenderedPdfPage(previous, pageWidth, pageHeight))
+            } else {
+                previous.recycle()
+            }
+        }
         bitmap = null
-        onPageBoundsChanged(null)
+        if (prepared == null) onPageBoundsChanged(null)
         pageWidth = 0
         pageHeight = 0
         requestedZoom = zoom
         resetViewport(zoom)
         source = file
         pageIndex = index
-        renderPage()
+        when {
+            prepared != null -> displayPage(prepared)
+            incoming != null -> incoming.requestedAt = generation
+            else -> renderPage()
+        }
     }
 
     private fun resetViewport(zoom: Float) {
@@ -298,6 +323,7 @@ class PdfPageView(context: Context) : View(context) {
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
         if (width == oldWidth && height == oldHeight) return
+        clearNeighbors()
         if (textGesture != null) cancelPointerGesture()
         if (bitmap == null) renderPage()
         else if (halfPageMode && pageFit == PageFit.WIDTH) applyHalfPagePart()
@@ -410,6 +436,7 @@ class PdfPageView(context: Context) : View(context) {
         val closingRenderer = renderer
         executor.execute(closingRenderer::close)
         executor.shutdown()
+        clearNeighbors()
         bitmap?.recycle()
         bitmap = null
         super.onDetachedFromWindow()
@@ -1148,6 +1175,63 @@ class PdfPageView(context: Context) : View(context) {
         if (requested.width > current.width || requested.height > current.height) renderPage()
     }
 
+    private fun clearNeighbors() {
+        neighbors.values.forEach {
+            it.discarded = true
+            it.page?.bitmap?.recycle()
+        }
+        neighbors.clear()
+    }
+
+    private fun prepareNeighbors() {
+        if (bitmap == null || width < 1 || height < 1 || executor.isShutdown || tool != ReaderTool.VIEW) return
+        val pageRenderer = renderer
+        val targetWidth = width
+        val targetHeight = height
+        val fit = pageFit
+        val zoom = viewport.zoom
+        for (index in intArrayOf(pageIndex + pageStep, pageIndex - pageStep)) {
+            if (index < 0 || index in neighbors) continue
+            val neighbor = Neighbor()
+            neighbors[index] = neighbor
+            executor.execute {
+                if (neighbor.discarded) return@execute
+                val page = try {
+                    pageRenderer.renderOpenPage(index, targetWidth, targetHeight, fit, zoom, neighborBytes)
+                } catch (_: Exception) {
+                    // Report unreadable pages only when the reader actually turns to them.
+                    null
+                } catch (_: OutOfMemoryError) {
+                    null
+                }
+                val posted = mainHandler.post {
+                    // A turn can arrive while this request is queued or already rendering.
+                    when {
+                        neighbor.requestedAt == generation -> if (page != null) displayPage(page) else renderPage()
+                        neighbor.discarded || neighbor.requestedAt != null -> page?.bitmap?.recycle()
+                        page == null -> neighbors.remove(index)
+                        else -> neighbor.page = page
+                    }
+                }
+                if (!posted) page?.bitmap?.recycle()
+            }
+        }
+    }
+
+    private fun displayPage(rendered: RenderedPdfPage) {
+        val firstRender = bitmap == null
+        bitmap?.recycle()
+        bitmap = rendered.bitmap
+        pageWidth = rendered.pageWidth
+        pageHeight = rendered.pageHeight
+        if (firstRender && pageFit == PageFit.WIDTH) applyHalfPagePart() else clampPan()
+        onPageBoundsChanged(displayedPageBounds())
+        invalidate()
+        val current = generation
+        renderPageIfNeeded()
+        if (generation == current) prepareNeighbors()
+    }
+
     private fun renderPage() {
         val file = source ?: return
         if (width < 1 || height < 1 || executor.isShutdown) return
@@ -1170,19 +1254,7 @@ class PdfPageView(context: Context) : View(context) {
                 }
                 val posted = mainHandler.post {
                     if (request == generation) {
-                        val firstRender = bitmap == null
-                        bitmap?.recycle()
-                        bitmap = rendered.bitmap
-                        pageWidth = rendered.pageWidth
-                        pageHeight = rendered.pageHeight
-                        if (firstRender && pageFit == PageFit.WIDTH) {
-                            applyHalfPagePart()
-                        } else {
-                            clampPan()
-                        }
-                        onPageBoundsChanged(displayedPageBounds())
-                        invalidate()
-                        renderPageIfNeeded()
+                        displayPage(rendered)
                     } else {
                         rendered.bitmap.recycle()
                     }

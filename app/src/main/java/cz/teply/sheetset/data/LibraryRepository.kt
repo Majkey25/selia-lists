@@ -150,17 +150,15 @@ class LibraryRepository(private val root: File) {
 
     suspend fun addScoresToSetlist(setlistId: String, scoreIds: List<String>) {
         if (scoreIds.isEmpty()) return
-        updateCatalog { catalog ->
-            scoreIds.fold(catalog) { current, scoreId -> current.addScoreToSetlist(setlistId, scoreId) }
-        }
+        updateCatalog { it.addScoresToSetlist(setlistId, scoreIds) }
     }
 
-    suspend fun removeScoreFromSetlist(setlistId: String, index: Int) {
-        updateCatalog { it.removeScoreFromSetlist(setlistId, index) }
+    suspend fun removeScoreFromSetlist(displayed: Setlist, index: Int) {
+        updateCatalog { it.removeScoreFromSetlist(displayed, index) }
     }
 
-    suspend fun reorderScores(setlistId: String, scoreIds: List<String>) {
-        updateCatalog { it.reorderScores(setlistId, scoreIds) }
+    suspend fun reorderScores(displayed: Setlist, scoreIds: List<String>) {
+        updateCatalog { it.reorderScores(displayed, scoreIds) }
     }
 
     suspend fun deleteScore(scoreId: String): Unit = withStorageLock {
