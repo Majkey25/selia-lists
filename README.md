@@ -2,8 +2,8 @@
 
 Offline Android PDF organizer for musicians. Import scores, build unlimited setlists, write annotations, and export a marked-up copy. No account, ads, analytics, cloud service, or Internet permission.
 
-[![Android CI](https://github.com/Majkey25/SheetSet/actions/workflows/android-ci.yml/badge.svg)](https://github.com/Majkey25/SheetSet/actions/workflows/android-ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/Majkey25/SheetSet?include_prereleases)](https://github.com/Majkey25/SheetSet/releases)
+[![Android CI](https://github.com/Majkey25/selia-lists/actions/workflows/android-ci.yml/badge.svg)](https://github.com/Majkey25/selia-lists/actions/workflows/android-ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/Majkey25/selia-lists?include_prereleases)](https://github.com/Majkey25/selia-lists/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-111111.svg)](LICENSE)
 ![Android 10+](https://img.shields.io/badge/Android-10%2B-111111.svg)
 ![Offline only](https://img.shields.io/badge/offline-only-111111.svg)
@@ -36,7 +36,7 @@ Offline Android PDF organizer for musicians. Import scores, build unlimited setl
 
 ## Install
 
-Download test builds from [GitHub Releases](https://github.com/Majkey25/SheetSet/releases). Google Play closed-test builds use the same source and the Play Console preparation documented in this repository.
+Download test builds from [GitHub Releases](https://github.com/Majkey25/selia-lists/releases). Google Play closed-test builds use the same source and the Play Console preparation documented in this repository.
 
 SeliaLists requires Android 10 or newer.
 
@@ -57,6 +57,22 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 ## Design
 
+A score can have two useful copies. Keep the editable one in the library for rehearsal. Export a PDF when another musician needs a copy with your marks already visible.
+
+```mermaid
+flowchart TD
+    Import["Pick a PDF"] --> PDF["Private PDF copy"]
+    Ink["Edit a mark"] --> Layer["Separate annotations"]
+    PDF --> View["Page preview"]
+    Layer --> Draw["AnnotationRenderer"]
+    Draw --> View
+    Draw --> Export["Rasterized PDF export"]
+    PDF --> Export
+    Export --> Pick["Destination chosen in Android"]
+```
+
+[PdfPageView](app/src/main/java/cz/teply/sheetset/pdf/PdfPageView.kt) and [PdfExporter](app/src/main/java/cz/teply/sheetset/pdf/PdfExporter.kt) call the same [drawing code](app/src/main/java/cz/teply/sheetset/pdf/AnnotationRenderer.kt). To move editable marks to another device, use a library backup. Importing the exported PDF gives you the rendered marks as page content.
+
 SeliaLists uses one Android application module, Jetpack Compose, and platform PDF APIs. `LibraryRepository` stores PDFs and an atomic JSON catalog. Versioned typed annotations migrate old pen and highlighter data. `PdfPageView` and `PdfExporter` share one renderer so the on-screen page matches the non-destructive exported copy. Restore validates the complete ZIP in staging before an atomic directory swap with rollback.
 
 The app requests no runtime or sensitive platform permissions. Imported files stay in app-private storage. Export writes only to the location selected in the Android document picker.
@@ -76,7 +92,7 @@ The [v0.4 performance specification](docs/superpowers/specs/2026-08-24-sheetset-
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems through [GitHub private vulnerability reporting](https://github.com/Majkey25/SheetSet/security/advisories/new).
+Read [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems through [GitHub private vulnerability reporting](https://github.com/Majkey25/selia-lists/security/advisories/new).
 
 ## License
 
