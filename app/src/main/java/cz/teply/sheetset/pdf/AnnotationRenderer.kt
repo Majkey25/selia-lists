@@ -12,6 +12,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import cz.teply.sheetset.settings.AnnotationTextSize
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -19,6 +20,8 @@ import kotlin.math.min
 import kotlin.math.sin
 
 object AnnotationRenderer {
+    private const val TEXT_LAYOUT_PAGE_HEIGHT = 1_000f
+
     private val symbolGlyphs = mapOf(
         "sharp" to "♯",
         "flat" to "♭",
@@ -49,6 +52,7 @@ object AnnotationRenderer {
             is InkAnnotation -> drawInk(canvas, annotation, page)
             is MarkupAnnotation -> drawMarkup(canvas, annotation, page)
             is TextBoxAnnotation -> drawTextBox(canvas, annotation, page)
+            is PlainTextAnnotation -> drawPlainText(canvas, annotation, page)
             is ShapeAnnotation -> drawShape(canvas, annotation, page)
             is SymbolAnnotation -> drawSymbol(canvas, annotation, page, symbolTypeface)
         }
@@ -104,14 +108,14 @@ object AnnotationRenderer {
                     bounds.bottom,
                     bounds.right,
                     bounds.bottom,
-                    strokePaint(color, max(2f, page.height() * 0.003f), annotation.opacity),
+                    strokePaint(color, page.height() * 0.003f, annotation.opacity),
                 )
                 MarkupKind.STRIKE_THROUGH -> canvas.drawLine(
                     bounds.left,
                     bounds.centerY(),
                     bounds.right,
                     bounds.centerY(),
-                    strokePaint(color, max(2f, page.height() * 0.003f), annotation.opacity),
+                    strokePaint(color, page.height() * 0.003f, annotation.opacity),
                 )
             }
         }
@@ -119,7 +123,7 @@ object AnnotationRenderer {
 
     private fun drawTextBox(canvas: Canvas, annotation: TextBoxAnnotation, page: RectF) {
         val bounds = annotation.bounds.toRectF(page)
-        val padding = max(4f, min(page.width(), page.height()) * 0.008f)
+        val padding = min(page.width(), page.height()) * 0.008f
         canvas.drawRect(
             bounds,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -130,23 +134,25 @@ object AnnotationRenderer {
         )
         canvas.drawRect(
             bounds,
-            strokePaint(annotation.color.argb, max(1.5f, page.height() * 0.002f), annotation.opacity),
+            strokePaint(annotation.color.argb, page.height() * 0.002f, annotation.opacity),
         )
+        // StaticLayout uses integer metrics; keep wrapping independent of preview and PDF scale.
+        val textScale = page.height() / TEXT_LAYOUT_PAGE_HEIGHT
         val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = annotation.color.argb
             alpha = annotation.opacity
             textSize = when (annotation.size) {
-                AnnotationTextSize.SMALL -> page.height() * 0.028f
-                AnnotationTextSize.MEDIUM -> page.height() * 0.036f
-                AnnotationTextSize.LARGE -> page.height() * 0.048f
-            }.coerceAtLeast(10f)
+                AnnotationTextSize.SMALL -> TEXT_LAYOUT_PAGE_HEIGHT * 0.028f
+                AnnotationTextSize.MEDIUM -> TEXT_LAYOUT_PAGE_HEIGHT * 0.036f
+                AnnotationTextSize.LARGE -> TEXT_LAYOUT_PAGE_HEIGHT * 0.048f
+            }
         }
         val layout = StaticLayout.Builder.obtain(
             annotation.text,
             0,
             annotation.text.length,
             textPaint,
-            (bounds.width() - padding * 2f).toInt().coerceAtLeast(1),
+            ((bounds.width() - padding * 2f) / textScale).toInt().coerceAtLeast(1),
         )
             .setAlignment(
                 when (annotation.alignment) {
@@ -161,9 +167,58 @@ object AnnotationRenderer {
         canvas.save()
         canvas.clipRect(bounds)
         canvas.translate(bounds.left + padding, bounds.top + padding)
+        canvas.scale(textScale, textScale)
         layout.draw(canvas)
         canvas.restore()
     }
+
+    internal fun plainTextBounds(
+        text: String,
+        anchor: NormalizedPoint,
+        fontSize: Float,
+        pageWidth: Float,
+        pageHeight: Float,
+    ): NormalizedRect? {
+        require(pageWidth.isFinite() && pageWidth > 0f && pageHeight.isFinite() && pageHeight > 0f) {
+            "Page dimensions must be positive and finite"
+        }
+        val layoutPageWidth = pageWidth / pageHeight * TEXT_LAYOUT_PAGE_HEIGHT
+        val paint = plainTextPaint(fontSize)
+        val naturalWidth = ceil(Layout.getDesiredWidth(text, paint)).toInt() + 1
+        val layoutWidth = naturalWidth.coerceIn(1, layoutPageWidth.toInt().coerceAtLeast(1))
+        val layout = plainTextLayout(text, paint, layoutWidth)
+        if (layout.height > TEXT_LAYOUT_PAGE_HEIGHT) return null
+        val width = (layoutWidth / layoutPageWidth).coerceAtMost(1f)
+        val height = layout.height / TEXT_LAYOUT_PAGE_HEIGHT
+        val left = anchor.x.coerceAtMost(1f - width)
+        val top = anchor.y.coerceAtMost(1f - height)
+        return NormalizedRect(left, top, (left + width).coerceAtMost(1f), (top + height).coerceAtMost(1f))
+    }
+
+    private fun drawPlainText(canvas: Canvas, annotation: PlainTextAnnotation, page: RectF) {
+        val bounds = annotation.bounds.toRectF(page)
+        val textScale = page.height() / TEXT_LAYOUT_PAGE_HEIGHT
+        val paint = plainTextPaint(annotation.fontSize).apply {
+            color = annotation.color.argb
+            alpha = annotation.opacity
+        }
+        val width = ceil(bounds.width() / textScale).toInt().coerceAtLeast(1)
+        val layout = plainTextLayout(annotation.text, paint, width)
+        canvas.save()
+        canvas.clipRect(page)
+        canvas.rotate(annotation.rotationDegrees, bounds.centerX(), bounds.centerY())
+        canvas.translate(bounds.left, bounds.top)
+        canvas.scale(textScale, textScale)
+        layout.draw(canvas)
+        canvas.restore()
+    }
+
+    private fun plainTextPaint(fontSize: Float): TextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = fontSize * TEXT_LAYOUT_PAGE_HEIGHT
+    }
+
+    private fun plainTextLayout(text: String, paint: TextPaint, width: Int): StaticLayout =
+        StaticLayout.Builder.obtain(text, 0, text.length, paint, width).build()
 
     private fun drawShape(canvas: Canvas, annotation: ShapeAnnotation, page: RectF) {
         val startX = annotation.start.x(page)
@@ -178,25 +233,19 @@ object AnnotationRenderer {
         when (annotation.kind) {
             ShapeKind.LINE -> canvas.drawLine(startX, startY, endX, endY, paint)
             ShapeKind.ARROW -> {
-                canvas.drawLine(startX, startY, endX, endY, paint)
                 val angle = atan2(endY - startY, endX - startX)
                 val length = hypot(endX - startX, endY - startY)
                 val head = min(length * 0.25f, min(page.width(), page.height()) * 0.04f)
                 val spread = 0.55f
-                canvas.drawLine(
-                    endX,
-                    endY,
-                    endX - cos(angle - spread) * head,
-                    endY - sin(angle - spread) * head,
-                    paint,
-                )
-                canvas.drawLine(
-                    endX,
-                    endY,
-                    endX - cos(angle + spread) * head,
-                    endY - sin(angle + spread) * head,
-                    paint,
-                )
+                val path = Path().apply {
+                    moveTo(startX, startY)
+                    lineTo(endX, endY)
+                    moveTo(endX, endY)
+                    lineTo(endX - cos(angle - spread) * head, endY - sin(angle - spread) * head)
+                    moveTo(endX, endY)
+                    lineTo(endX - cos(angle + spread) * head, endY - sin(angle + spread) * head)
+                }
+                canvas.drawPath(path, paint)
             }
             ShapeKind.RECTANGLE -> canvas.drawRect(shapeBounds(annotation, page), paint)
             ShapeKind.ELLIPSE -> canvas.drawOval(shapeBounds(annotation, page), paint)
@@ -234,7 +283,16 @@ object AnnotationRenderer {
             strokeWidth = 2f
             pathEffect = DashPathEffect(floatArrayOf(8f, 6f), 0f)
         }
-        canvas.drawRect(bounds, paint)
+        val handles = if (annotation is PlainTextAnnotation) {
+            canvas.save()
+            canvas.rotate(annotation.rotationDegrees, bounds.centerX(), bounds.centerY())
+            canvas.drawRect(bounds, paint)
+            canvas.restore()
+            emptyList()
+        } else {
+            canvas.drawRect(bounds, paint)
+            selectionHandles(annotation, bounds, page)
+        }
         val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = Color.WHITE
@@ -245,7 +303,7 @@ object AnnotationRenderer {
             strokeWidth = 2f
         }
         val radius = max(6f, min(page.width(), page.height()) * 0.007f)
-        selectionHandles(annotation, bounds, page).forEach { (x, y) ->
+        handles.forEach { (x, y) ->
             canvas.drawCircle(x, y, radius, handlePaint)
             canvas.drawCircle(x, y, radius, handleStroke)
         }
@@ -266,6 +324,7 @@ object AnnotationRenderer {
                 annotation.bounds.maxOf { it.bottom }.normalizedY(page),
             )
             is TextBoxAnnotation -> annotation.bounds.toRectF(page)
+            is PlainTextAnnotation -> return annotation.bounds.toRectF(page)
             is ShapeAnnotation -> shapeBounds(annotation, page)
             is SymbolAnnotation -> annotation.normalizedBounds().toRectF(page)
         }
@@ -279,7 +338,7 @@ object AnnotationRenderer {
         bounds: RectF,
         page: RectF,
     ): List<Pair<Float, Float>> = when (annotation) {
-        is InkAnnotation -> emptyList()
+        is InkAnnotation, is PlainTextAnnotation -> emptyList()
         is ShapeAnnotation -> when (annotation.kind) {
             ShapeKind.LINE, ShapeKind.ARROW -> listOf(
                 annotation.start.x(page) to annotation.start.y(page),
@@ -311,7 +370,7 @@ object AnnotationRenderer {
             strokeJoin = Paint.Join.ROUND
             this.color = color
             this.alpha = alpha
-            strokeWidth = width.coerceAtLeast(1f)
+            strokeWidth = width
         }
 
     private fun NormalizedPoint.x(page: RectF): Float = x.normalizedX(page)

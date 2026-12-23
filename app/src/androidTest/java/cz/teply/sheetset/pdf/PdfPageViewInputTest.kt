@@ -8,6 +8,7 @@ import android.graphics.pdf.PdfDocument
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.ViewGroup
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,10 +17,14 @@ import cz.teply.sheetset.MainActivity
 import cz.teply.sheetset.settings.PageFit
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 import kotlin.math.min
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -139,6 +144,420 @@ class PdfPageViewInputTest {
     }
 
     @Test
+    fun liftingOutsidePageCommitsLastValidStrokePoint() {
+        val added = mutableListOf<PageAnnotation>()
+        scenario.onActivity {
+            view.tool = ReaderTool.PEN
+            view.onAddAnnotation = added::add
+        }
+        val downTime = SystemClock.uptimeMillis()
+        send(event(downTime, downTime, MotionEvent.ACTION_DOWN, Pointer(0, FINGER, pagePoint(0.2f, 0.2f))))
+        send(event(downTime, downTime + 10, MotionEvent.ACTION_MOVE, Pointer(0, FINGER, pagePoint(0.8f, 0.8f))))
+        send(event(downTime, downTime + 20, MotionEvent.ACTION_UP, Pointer(0, FINGER, pagePoint(1.1f, 1.1f))))
+
+        assertEquals(NormalizedPoint(0.8f, 0.8f), (added.single() as InkAnnotation).points.last())
+    }
+
+    @Test
+    fun adjacentReaderTurnsDrawTheRequestedPageInTheSameFrame() {
+        val score = createPdf(ApplicationProvider.getApplicationContext(), secondPageColor = Color.RED)
+        try {
+            scenario.onActivity { view.showPage(score, 0) }
+            awaitRenderedPage()
+            awaitRenderQueue()
+            scenario.onActivity {
+                view.showPage(score, 1)
+                assertEquals(Color.RED, drawCenterPixel())
+                view.showPage(score, 0)
+                assertEquals(PDF_COLOR.argb, drawCenterPixel())
+                view.showPage(source, 1)
+                assertEquals(Color.rgb(18, 18, 18), drawCenterPixel())
+            }
+            awaitRenderedPage()
+        } finally {
+            score.delete()
+        }
+    }
+
+    @Test
+    fun immediateTurnUsesTheQueuedPageInsteadOfRenderingItTwice() {
+        val queue = renderQueue()
+        val marker = java.util.concurrent.CountDownLatch(1)
+        var pixel = Color.TRANSPARENT
+        scenario.onActivity {
+            view.tool = ReaderTool.PEN
+            view.tool = ReaderTool.VIEW
+            // This marker travels behind the preparation but ahead of any second render.
+            queue.execute {
+                view.post {
+                    pixel = drawCenterPixel()
+                    marker.countDown()
+                }
+            }
+            view.showPage(source, 1)
+        }
+        assertTrue(marker.await(5, TimeUnit.SECONDS))
+        assertEquals(PDF_COLOR.argb, pixel)
+    }
+
+    @Test
+    fun spreadPreparesTheNextPageOnTheSameSide() {
+        val score = createPdf(ApplicationProvider.getApplicationContext(), secondPageColor = Color.RED,
+            thirdPageColor = Color.GREEN)
+        try {
+            scenario.onActivity { activity ->
+                view = PdfPageView(activity, twoPage = true)
+                activity.setContentView(view)
+                view.showPage(score, 0)
+            }
+            awaitRenderedPage()
+            awaitRenderQueue()
+            scenario.onActivity {
+                view.showPage(score, 2)
+                assertEquals(Color.GREEN, drawCenterPixel())
+            }
+        } finally {
+            score.delete()
+        }
+    }
+
+    @Test
+    fun changingPageOrSourceClearsBitmapAndCancelsStroke() {
+        val replacement = createPdf(ApplicationProvider.getApplicationContext())
+        val added = mutableListOf<PageAnnotation>()
+        try {
+            for ((file, index) in listOf(source to 1, replacement to 1)) {
+                val start = pagePoint(0.2f, 0.2f)
+                val end = pagePoint(0.8f, 0.8f)
+                val downTime = SystemClock.uptimeMillis()
+                scenario.onActivity {
+                    view.tool = ReaderTool.PEN
+                    view.onAddAnnotation = added::add
+                }
+                send(event(downTime, downTime, MotionEvent.ACTION_DOWN, Pointer(0, FINGER, start)))
+                send(event(downTime, downTime + 10, MotionEvent.ACTION_MOVE, Pointer(0, FINGER, end)))
+                scenario.onActivity {
+                    view.showPage(file, index)
+                    assertEquals(Color.rgb(18, 18, 18), drawCenterPixel())
+                    val up = event(downTime, downTime + 20, MotionEvent.ACTION_UP, Pointer(0, FINGER, end))
+                    view.dispatchTouchEvent(up)
+                    up.recycle()
+                    assertTrue(added.isEmpty())
+                }
+                awaitRenderedPage()
+                send(event(downTime, downTime + 30, MotionEvent.ACTION_UP, Pointer(0, FINGER, end)))
+                assertTrue(added.isEmpty())
+            }
+        } finally {
+            replacement.delete()
+        }
+    }
+
+    @Test
+    fun pageChangeCancelsViewGestureUntilNextDown() {
+        val tallSource = createPdf(ApplicationProvider.getApplicationContext(), pageHeight = 1_200)
+        var nextCount = 0
+        try {
+            scenario.onActivity {
+                view.layout(0, 0, 300, 300)
+                view.pageFit = PageFit.WIDTH
+                view.onNextPage = { nextCount++ }
+                view.showPage(tallSource, 0)
+            }
+            awaitRenderedPage()
+            val point = Point(250f, 150f)
+            val downTime = SystemClock.uptimeMillis()
+            send(event(downTime, downTime, MotionEvent.ACTION_DOWN, Pointer(0, FINGER, point)))
+            scenario.onActivity { view.showPage(tallSource, 1) }
+            awaitRenderedPage()
+            val before = viewport()
+            assertTrue(before.panY > 0f)
+
+            send(event(downTime, downTime + 10, MotionEvent.ACTION_MOVE, Pointer(0, FINGER, point.copy(y = 50f))))
+            assertEquals(before, viewport())
+            send(event(downTime, downTime + 20, MotionEvent.ACTION_UP, Pointer(0, FINGER, point)))
+            assertEquals(0, nextCount)
+
+            tap(point)
+            assertEquals(1, nextCount)
+        } finally {
+            tallSource.delete()
+        }
+    }
+
+    @Test
+    fun widthFitSwipeTurnsInBothDirectionsDespiteFractionalOverflow() {
+        var nextCount = 0
+        var previousCount = 0
+        scenario.onActivity {
+            view.layout(0, 0, 641, 800)
+            view.pageFit = PageFit.WIDTH
+            view.pageTurnTaps = false
+            view.onNextPage = { nextCount++ }
+            view.onPreviousPage = { previousCount++ }
+        }
+
+        val right = Point(500f, 400f)
+        val left = Point(140f, 400f)
+        drag(right, left)
+        drag(left, right)
+
+        assertEquals(1, nextCount)
+        assertEquals(1, previousCount)
+
+        scenario.onActivity { view.pageTurnSwipes = false }
+        drag(right, left)
+
+        assertEquals(1, nextCount)
+    }
+
+    @Test
+    fun zoomedSwipePansFirstAndTurnsFromTheHorizontalBoundary() {
+        var nextCount = 0
+        scenario.onActivity {
+            view.layout(0, 0, 640, 800)
+            view.pageFit = PageFit.WIDTH
+            view.pageTurnTaps = false
+            view.onNextPage = { nextCount++ }
+            view.showPage(source, 0, zoom = 2f)
+        }
+
+        val right = Point(520f, 400f)
+        val left = Point(120f, 400f)
+        drag(right, left)
+        assertEquals(0, nextCount)
+        assertTrue(viewport().panX < 0f)
+        scenario.onActivity {
+            assertEquals(0.75f, requireNotNull(view.visiblePageCenter()).x, 0.001f)
+        }
+
+        drag(right, left)
+        assertEquals(1, nextCount)
+        assertEquals(2f, viewport().zoom, 0.0001f)
+    }
+
+    @Test
+    fun viewStylusPointerUpDoesNotTurnPageFromRemainingFinger() {
+        var nextCount = 0
+        scenario.onActivity {
+            view.layout(0, 0, 300, 300)
+            view.tool = ReaderTool.VIEW
+            view.pageFit = PageFit.PAGE
+            view.editorSettings = AnnotationEditorSettings.defaults().copy(palmRejection = true)
+            view.onNextPage = { nextCount++ }
+        }
+        val stylus = Point(250f, 150f)
+        val finger = Point(50f, 150f)
+        val downTime = SystemClock.uptimeMillis()
+
+        send(event(downTime, downTime, MotionEvent.ACTION_DOWN, Pointer(10, STYLUS, stylus)))
+        send(
+            event(
+                downTime, downTime + 10,
+                MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                Pointer(10, STYLUS, stylus), Pointer(11, FINGER, finger),
+            ),
+        )
+        send(
+            event(
+                downTime, downTime + 20, MotionEvent.ACTION_POINTER_UP,
+                Pointer(10, STYLUS, stylus), Pointer(11, FINGER, finger),
+            ),
+        )
+        send(event(downTime, downTime + 30, MotionEvent.ACTION_UP, Pointer(11, FINGER, finger)))
+
+        assertEquals("The remaining finger must not finish the stylus gesture", 0, nextCount)
+        tap(stylus)
+        assertEquals("A fresh finger gesture must still turn the page", 1, nextCount)
+    }
+
+    @Test
+    fun enteringHalfPageModeRealignsUnchangedTopPart() {
+        val tallSource = createPdf(ApplicationProvider.getApplicationContext(), pageHeight = 1_200)
+        try {
+            scenario.onActivity {
+                view.layout(0, 0, 300, 300)
+                view.pageFit = PageFit.WIDTH
+                view.showPage(tallSource, 0)
+            }
+            awaitRenderedPage()
+            drag(Point(150f, 150f), Point(150f, 50f))
+            val panned = viewport()
+            scenario.onActivity { view.setHalfPagePart(0, halfPageMode = true) }
+
+            assertTrue(viewport().panY > panned.panY)
+            assertEquals(1f, viewport().zoom)
+        } finally {
+            tallSource.delete()
+        }
+    }
+
+    @Test
+    fun halfPageResizeKeepsSelectedHalfAnchoredAndReusesBitmap() {
+        val tallSource = createPdf(ApplicationProvider.getApplicationContext(), pageHeight = 1_200)
+        try {
+            scenario.onActivity {
+                view.layout(0, 0, 300, 600)
+                view.pageFit = PageFit.WIDTH
+                view.showPage(tallSource, 0)
+            }
+            awaitRenderQueue()
+            val bitmap = renderedBitmap()
+            for (part in 0..1) {
+                scenario.onActivity {
+                    view.layout(0, 0, 300, 600)
+                    view.setHalfPagePart(part, halfPageMode = true)
+                }
+                awaitRenderQueue()
+                assertEquals(if (part == 0) 300f else -300f, viewport().panY, 0.001f)
+
+                scenario.onActivity { view.layout(0, 0, 300, 300) }
+                awaitRenderQueue()
+
+                val resized = viewport()
+                assertEquals(
+                    "The selected half must stay anchored after height shrinks",
+                    if (part == 0) 450f else -450f,
+                    resized.panY,
+                    0.001f,
+                )
+                assertEquals(1f, resized.zoom, 0.0001f)
+                assertSame("Half-page resizing must reuse the rendered bitmap", bitmap, renderedBitmap())
+            }
+        } finally {
+            tallSource.delete()
+        }
+    }
+
+    @Test
+    fun rasterFitsTheViewAndGrowsWithoutResettingViewport() {
+        scenario.onActivity {
+            view.layout(0, 0, 300, 300)
+            view.showPage(source, 1)
+        }
+        awaitRenderQueue()
+        assertEquals(300, renderedBitmap().width)
+        assertEquals(300, renderedBitmap().height)
+        val before = viewport()
+
+        scenario.onActivity { view.layout(0, 0, 500, 500) }
+        awaitRenderQueue()
+
+        assertEquals(500, renderedBitmap().width)
+        assertEquals(500, renderedBitmap().height)
+        assertEquals(before, viewport())
+        assertEquals(PDF_COLOR.argb, pageCenterColor())
+    }
+
+    @Test
+    fun renderFailureReportsErrorAndClearsPreviousPage() {
+        val failed = java.util.concurrent.CountDownLatch(1)
+        scenario.onActivity {
+            view.onRenderError = { failed.countDown() }
+            view.showPage(File(source.parentFile, "missing-${UUID.randomUUID()}.pdf"), 0)
+        }
+
+        assertTrue(failed.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertEquals(Color.rgb(18, 18, 18), pageCenterColor())
+        scenario.onActivity { view.showPage(source, 0) }
+        awaitRenderedPage()
+    }
+
+    @Test
+    fun pageRenderingCompletesBeforeViewIsAttached() {
+        scenario.onActivity { activity ->
+            view = PdfPageView(activity)
+            view.layout(0, 0, 300, 300)
+            view.showPage(source, 0)
+            assertFalse(view.isAttachedToWindow)
+        }
+        try {
+            awaitRenderedPage()
+        } finally {
+            scenario.onActivity { activity -> activity.setContentView(view) }
+        }
+    }
+
+    @Test
+    fun repeatedResizePreservesZoomAndRenderedBitmap() {
+        awaitRenderQueue()
+        val downTime = SystemClock.uptimeMillis()
+        var eventTime = downTime
+        var first = pagePoint(0.45f, 0.5f)
+        var second = pagePoint(0.55f, 0.5f)
+        send(event(downTime, eventTime, MotionEvent.ACTION_DOWN, Pointer(0, FINGER, first)))
+        send(
+            event(
+                downTime, ++eventTime,
+                MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                Pointer(0, FINGER, first), Pointer(1, FINGER, second),
+            ),
+        )
+        for (radius in listOf(0.075f, 0.125f, 0.2f, 0.3f, 0.4f)) {
+            first = pagePoint(0.5f - radius, 0.5f)
+            second = pagePoint(0.5f + radius, 0.5f)
+            eventTime += 20
+            send(
+                event(
+                    downTime, eventTime, MotionEvent.ACTION_MOVE,
+                    Pointer(0, FINGER, first), Pointer(1, FINGER, second),
+                ),
+            )
+        }
+        send(
+            event(
+                downTime, ++eventTime,
+                MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                Pointer(0, FINGER, first), Pointer(1, FINGER, second),
+            ),
+        )
+        send(event(downTime, ++eventTime, MotionEvent.ACTION_UP, Pointer(0, FINGER, first)))
+        val before = viewport()
+        val bitmap = renderedBitmap()
+        assertTrue("The page must be zoomed before resizing", before.zoom > 1f)
+
+        repeat(3) {
+            scenario.onActivity { view.layout(0, 0, view.width - 10, view.height - 10) }
+            awaitRenderQueue()
+            val after = viewport()
+            val resizedBitmap = renderedBitmap()
+            assertEquals(
+                "Resize must preserve zoom; bitmap reused=${bitmap === resizedBitmap}",
+                before.zoom,
+                after.zoom,
+                0.0001f,
+            )
+            assertSame("Resize must reuse the rendered bitmap", bitmap, resizedBitmap)
+            assertFalse("The displayed bitmap must remain usable", bitmap.isRecycled)
+        }
+    }
+
+    @Test
+    fun detachedAndReattachedViewRendersCurrentAndNextPage() {
+        val replacement = createPdf(ApplicationProvider.getApplicationContext(), secondPageColor = Color.RED)
+        try {
+            scenario.onActivity { view.showPage(replacement, 0) }
+            awaitRenderedPage()
+            awaitRenderQueue()
+            scenario.onActivity {
+                assertTrue(view.isAttachedToWindow)
+                val parent = view.parent as ViewGroup
+                val index = parent.indexOfChild(view)
+                val layoutParams = view.layoutParams
+                parent.removeView(view)
+                assertFalse(view.isAttachedToWindow)
+                parent.addView(view, index, layoutParams)
+                assertTrue(view.isAttachedToWindow)
+            }
+            awaitRenderedPage()
+            scenario.onActivity { view.showPage(replacement, 1) }
+            awaitRenderedPage(Color.RED)
+        } finally {
+            replacement.delete()
+        }
+    }
+
+    @Test
     fun twoFingerGesturePansAndZoomsWithoutCommittingPenStroke() {
         val added = mutableListOf<PageAnnotation>()
         scenario.onActivity {
@@ -251,6 +670,84 @@ class PdfPageViewInputTest {
     }
 
     @Test
+    fun twoFingerZoomIgnoresStylusMotionAndEndsWhenFingersLift() {
+        val added = mutableListOf<PageAnnotation>()
+        scenario.onActivity {
+            view.editorSettings = AnnotationEditorSettings.defaults().copy(palmRejection = true)
+            view.tool = ReaderTool.PEN
+            view.onAddAnnotation = added::add
+        }
+        val downTime = SystemClock.uptimeMillis()
+        var eventTime = downTime
+        var stylus = pagePoint(0.2f, 0.2f)
+        var first = pagePoint(0.45f, 0.5f)
+        var second = pagePoint(0.55f, 0.5f)
+        fun move() {
+            eventTime += 20
+            send(
+                event(
+                    downTime, eventTime, MotionEvent.ACTION_MOVE,
+                    Pointer(10, STYLUS, stylus), Pointer(11, FINGER, first), Pointer(12, FINGER, second),
+                ),
+            )
+        }
+        send(event(downTime, eventTime, MotionEvent.ACTION_DOWN, Pointer(10, STYLUS, stylus)))
+        send(
+            event(
+                downTime, ++eventTime,
+                MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                Pointer(10, STYLUS, stylus), Pointer(11, FINGER, first),
+            ),
+        )
+        send(
+            event(
+                downTime, ++eventTime,
+                MotionEvent.ACTION_POINTER_DOWN or (2 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                Pointer(10, STYLUS, stylus), Pointer(11, FINGER, first), Pointer(12, FINGER, second),
+            ),
+        )
+        for (radius in listOf(0.075f, 0.125f, 0.2f, 0.3f, 0.4f)) {
+            first = pagePoint(0.5f - radius, 0.5f)
+            second = pagePoint(0.5f + radius, 0.5f)
+            move()
+        }
+        val beforeStylusMove = viewport()
+        assertTrue("Two fingers must still zoom with a stylus down", beforeStylusMove.zoom > 1f)
+        assertTrue(added.isEmpty())
+
+        stylus = pagePoint(0.8f, 0.8f)
+        move()
+
+        val afterStylusMove = viewport()
+        assertEquals("Stylus movement must not zoom", beforeStylusMove.zoom, afterStylusMove.zoom, 0.0001f)
+        assertEquals("Stylus movement must not pan X", beforeStylusMove.panX, afterStylusMove.panX, 0.001f)
+        assertEquals("Stylus movement must not pan Y", beforeStylusMove.panY, afterStylusMove.panY, 0.001f)
+        first = pagePoint(0.15f, 0.5f)
+        second = pagePoint(0.95f, 0.5f)
+        move()
+        assertTrue("Moving both fingers must still pan", viewport().panX > afterStylusMove.panX)
+        send(
+            event(
+                downTime, ++eventTime,
+                MotionEvent.ACTION_POINTER_UP or (2 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                Pointer(10, STYLUS, stylus), Pointer(11, FINGER, first), Pointer(12, FINGER, second),
+            ),
+        )
+        send(
+            event(
+                downTime, ++eventTime,
+                MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                Pointer(10, STYLUS, stylus), Pointer(11, FINGER, first),
+            ),
+        )
+        send(event(downTime, ++eventTime, MotionEvent.ACTION_UP, Pointer(10, STYLUS, stylus)))
+        assertTrue(added.isEmpty())
+
+        drag(pagePoint(0.4f, 0.4f), pagePoint(0.6f, 0.6f))
+        assertEquals("A fresh stroke must work after the mixed gesture", 1, added.size)
+    }
+
+    @Test
     fun palmRejectionKeepsStylusStrokeThroughMixedPointerStream() {
         val added = mutableListOf<PageAnnotation>()
         scenario.onActivity {
@@ -297,8 +794,10 @@ class PdfPageViewInputTest {
         send(event(downTime, downTime + 50, MotionEvent.ACTION_UP, Pointer(10, STYLUS, stylusEnd)))
 
         val stroke = added.single() as InkAnnotation
-        assertEquals(NormalizedPoint(0.25f, 0.25f), stroke.points.first())
-        assertEquals(NormalizedPoint(0.75f, 0.75f), stroke.points.last())
+        assertEquals(0.25f, stroke.points.first().x, 0.000001f)
+        assertEquals(0.25f, stroke.points.first().y, 0.000001f)
+        assertEquals(0.75f, stroke.points.last().x, 0.000001f)
+        assertEquals(0.75f, stroke.points.last().y, 0.000001f)
     }
 
     @Test
@@ -349,10 +848,12 @@ class PdfPageViewInputTest {
         send(event(downTime, downTime + 60, MotionEvent.ACTION_UP, Pointer(10, STYLUS, stylusEnd)))
 
         val stroke = added.single() as InkAnnotation
-        assertEquals(NormalizedPoint(0.3f, 0.3f), stroke.points.first())
-        assertEquals(NormalizedPoint(0.8f, 0.8f), stroke.points.last())
-        assertTrue(NormalizedPoint(0.1f, 0.8f) !in stroke.points)
-        assertTrue(NormalizedPoint(0.2f, 0.7f) !in stroke.points)
+        assertEquals(0.3f, stroke.points.first().x, 0.000001f)
+        assertEquals(0.3f, stroke.points.first().y, 0.000001f)
+        assertEquals(0.8f, stroke.points.last().x, 0.000001f)
+        assertEquals(0.8f, stroke.points.last().y, 0.000001f)
+        assertFalse(stroke.points.any { abs(it.x - 0.1f) <= 0.000001f && abs(it.y - 0.8f) <= 0.000001f })
+        assertFalse(stroke.points.any { abs(it.x - 0.2f) <= 0.000001f && abs(it.y - 0.7f) <= 0.000001f })
     }
 
     @Test
@@ -465,23 +966,199 @@ class PdfPageViewInputTest {
         assertEquals(0.5f, points.single().y, 0.001f)
     }
 
-    private fun awaitRenderedPage() {
+    @Test
+    fun plainTextTapRequestsOneNormalizedPlacementPoint() {
+        val requests = mutableListOf<NormalizedPoint>()
+        scenario.onActivity {
+            view.tool = ReaderTool.TEXT_BOX
+            view.onRequestPlainText = requests::add
+        }
+
+        tap(pagePoint(0.98f, 0.98f))
+        val tapped = requests.single()
+        assertEquals(0.98f, tapped.x, 0.001f)
+        assertEquals(0.98f, tapped.y, 0.001f)
+    }
+
+    @Test
+    fun selectedPlainTextCanMoveScaleAndRotateByTouch() {
+        val updates = mutableListOf<PlainTextAnnotation>()
+        val text = PlainTextAnnotation(
+            id = "text",
+            bounds = NormalizedRect(0.35f, 0.43f, 0.65f, 0.57f),
+            text = "Repeat twice",
+            fontSize = 0.036f,
+        )
+        scenario.onActivity {
+            view.annotations = listOf(text)
+            view.selectedAnnotationIds = setOf(text.id)
+            view.tool = ReaderTool.SELECT
+            view.onUpdateAnnotations = { annotations ->
+                updates += annotations.single() as PlainTextAnnotation
+                view.annotations = annotations
+            }
+        }
+
+        val center = NormalizedPoint(0.58f, 0.55f)
+        drag(pagePoint(0.5f, 0.5f), pagePoint(center.x, center.y))
+        val moved = updates.single()
+        assertEquals(text.bounds.left + 0.08f, moved.bounds.left, 0.001f)
+        assertEquals(text.bounds.top + 0.05f, moved.bounds.top, 0.001f)
+
+        val before = viewport()
+        val downTime = SystemClock.uptimeMillis()
+        val first = pagePoint(0.53f, 0.55f)
+        val second = pagePoint(0.63f, 0.55f)
+        val firstEnd = pagePoint(0.6f, 0.475f)
+        val secondEnd = pagePoint(0.6f, 0.625f)
+        send(event(downTime, downTime, MotionEvent.ACTION_DOWN, Pointer(3, FINGER, first)))
+        send(event(
+            downTime, downTime + 10,
+            MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+            Pointer(3, FINGER, first), Pointer(11, FINGER, second),
+        ))
+        send(event(
+            downTime, downTime + 20, MotionEvent.ACTION_MOVE,
+            Pointer(3, FINGER, pagePoint(0.59f, 0.49f)),
+            Pointer(11, FINGER, pagePoint(0.59f, 0.61f)),
+        ))
+        assertEquals("Transform previews must not persist intermediate moves", 1, updates.size)
+        assertEquals(before, viewport())
+
+        send(event(
+            downTime, downTime + 30, MotionEvent.ACTION_POINTER_UP,
+            Pointer(11, FINGER, secondEnd), Pointer(3, FINGER, firstEnd),
+        ))
+        assertEquals("Lifting one finger must not persist twice", 1, updates.size)
+        val tail = pagePoint(0.1f, 0.1f)
+        send(event(downTime, downTime + 40, MotionEvent.ACTION_MOVE, Pointer(3, FINGER, tail)))
+        send(event(downTime, downTime + 50, MotionEvent.ACTION_UP, Pointer(3, FINGER, tail)))
+
+        assertEquals(2, updates.size)
+        val transformed = updates.last()
+        assertEquals(moved.fontSize * 1.5f, transformed.fontSize, 0.0001f)
+        assertEquals(90f, transformed.rotationDegrees, 0.1f)
+        assertEquals(0.6f, (transformed.bounds.left + transformed.bounds.right) / 2f, 0.001f)
+        assertEquals(0.55f, (transformed.bounds.top + transformed.bounds.bottom) / 2f, 0.001f)
+        assertEquals(text.text, transformed.text)
+        assertEquals(before, viewport())
+
+        pinch(
+            pagePoint(0.6f, 0.52f), pagePoint(0.6f, 0.58f),
+            pagePoint(0.6f, 0.535f), pagePoint(0.6f, 0.565f),
+        )
+        assertEquals(3, updates.size)
+        assertEquals(transformed.fontSize / 2f, updates.last().fontSize, 0.0001f)
+        assertEquals(90f, updates.last().rotationDegrees, 0.1f)
+        assertEquals(before, viewport())
+    }
+
+    @Test
+    fun cancellingPlainTextPinchKeepsStoredTextAndAllowsAFreshDrag() {
+        val text = PlainTextAnnotation(
+            id = "text", bounds = NormalizedRect(0.35f, 0.43f, 0.65f, 0.57f),
+            text = "Repeat twice", fontSize = 0.036f,
+        )
+        val updates = mutableListOf<PlainTextAnnotation>()
+        scenario.onActivity {
+            view.tool = ReaderTool.SELECT
+            view.annotations = listOf(text)
+            view.selectedAnnotationIds = setOf(text.id)
+            view.onUpdateAnnotations = { annotations ->
+                updates += annotations.single() as PlainTextAnnotation
+                view.annotations = annotations
+            }
+        }
+        val before = viewport()
+
+        pinch(
+            pagePoint(0.45f, 0.5f), pagePoint(0.55f, 0.5f),
+            pagePoint(0.4f, 0.5f), pagePoint(0.6f, 0.5f),
+            cancel = true,
+        )
+
+        assertTrue(updates.isEmpty())
+        assertEquals(before, viewport())
+        scenario.onActivity { assertEquals(listOf(text), view.annotations) }
+
+        drag(pagePoint(0.5f, 0.5f), pagePoint(0.6f, 0.5f))
+        val moved = updates.single()
+        assertEquals(text.bounds.left + 0.1f, moved.bounds.left, 0.001f)
+        assertEquals(text.fontSize, moved.fontSize)
+        assertEquals(text.rotationDegrees, moved.rotationDegrees)
+    }
+
+    @Test
+    fun pinchStartingOutsideSelectedTextStillZoomsThePage() {
+        val text = PlainTextAnnotation(
+            id = "text", bounds = NormalizedRect(0.35f, 0.43f, 0.65f, 0.57f),
+            text = "Repeat twice", fontSize = 0.036f,
+        )
+        var updates = 0
+        scenario.onActivity {
+            view.tool = ReaderTool.SELECT
+            view.annotations = listOf(text)
+            view.selectedAnnotationIds = setOf(text.id)
+            view.onUpdateAnnotations = { updates++ }
+        }
+        val before = viewport()
+
+        pinch(
+            pagePoint(0.15f, 0.2f), pagePoint(0.25f, 0.2f),
+            pagePoint(0.05f, 0.2f), pagePoint(0.65f, 0.2f),
+        )
+
+        assertTrue("A pinch outside text must still zoom the page", viewport().zoom > before.zoom)
+        assertEquals(0, updates)
+        scenario.onActivity { assertEquals(listOf(text), view.annotations) }
+    }
+
+    private fun awaitRenderQueue() {
+        instrumentation.waitForIdleSync()
+        renderQueue().submit(Runnable {}).get(5, TimeUnit.SECONDS)
+        instrumentation.waitForIdleSync()
+    }
+
+    private fun renderQueue(): ExecutorService {
+        lateinit var executor: ExecutorService
+        scenario.onActivity {
+            executor = PdfPageView::class.java.getDeclaredField("executor")
+                .apply { isAccessible = true }.get(view) as ExecutorService
+        }
+        return executor
+    }
+
+    private fun renderedBitmap(): Bitmap {
+        var bitmap: Bitmap? = null
+        scenario.onActivity {
+            bitmap = PdfPageView::class.java.getDeclaredField("bitmap")
+                .apply { isAccessible = true }.get(view) as Bitmap?
+        }
+        return requireNotNull(bitmap)
+    }
+
+    private fun awaitRenderedPage(expectedColor: Int = PDF_COLOR.argb) {
         val deadline = SystemClock.uptimeMillis() + 5_000
-        while (pageCenterColor() != PDF_COLOR.argb && SystemClock.uptimeMillis() < deadline) {
+        while (pageCenterColor() != expectedColor && SystemClock.uptimeMillis() < deadline) {
             SystemClock.sleep(20)
         }
-        assertEquals(PDF_COLOR.argb, pageCenterColor())
+        assertEquals(expectedColor, pageCenterColor())
     }
 
     private fun pageCenterColor(): Int {
         var color = Color.TRANSPARENT
-        scenario.onActivity {
-            val output = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        scenario.onActivity { color = drawCenterPixel() }
+        return color
+    }
+
+    private fun drawCenterPixel(): Int {
+        val output = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        return try {
             view.draw(Canvas(output))
-            color = output.getPixel(view.width / 2, view.height / 2)
+            output.getPixel(view.width / 2, view.height / 2)
+        } finally {
             output.recycle()
         }
-        return color
     }
 
     private fun viewport(): PdfViewport {
@@ -503,6 +1180,43 @@ class PdfPageViewInputTest {
     }
 
     private fun tap(point: Point) = drag(point, point)
+
+    private fun pinch(first: Point, second: Point, firstEnd: Point, secondEnd: Point, cancel: Boolean = false) {
+        val downTime = SystemClock.uptimeMillis()
+        send(event(downTime, downTime, MotionEvent.ACTION_DOWN, Pointer(3, FINGER, first)))
+        send(event(
+            downTime, downTime + 10,
+            MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+            Pointer(3, FINGER, first), Pointer(11, FINGER, second),
+        ))
+        for (step in 1..4) {
+            val fraction = step / 4f
+            send(event(
+                downTime, downTime + 10L + step * 20, MotionEvent.ACTION_MOVE,
+                Pointer(3, FINGER, Point(
+                    first.x + (firstEnd.x - first.x) * fraction,
+                    first.y + (firstEnd.y - first.y) * fraction,
+                )),
+                Pointer(11, FINGER, Point(
+                    second.x + (secondEnd.x - second.x) * fraction,
+                    second.y + (secondEnd.y - second.y) * fraction,
+                )),
+            ))
+        }
+        if (cancel) {
+            send(event(
+                downTime, downTime + 100, MotionEvent.ACTION_CANCEL,
+                Pointer(3, FINGER, firstEnd), Pointer(11, FINGER, secondEnd),
+            ))
+        } else {
+            send(event(
+                downTime, downTime + 100,
+                MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                Pointer(3, FINGER, firstEnd), Pointer(11, FINGER, secondEnd),
+            ))
+            send(event(downTime, downTime + 110, MotionEvent.ACTION_UP, Pointer(3, FINGER, firstEnd)))
+        }
+    }
 
     private fun drag(start: Point, end: Point, finishAction: Int = MotionEvent.ACTION_UP) {
         val downTime = SystemClock.uptimeMillis()
@@ -556,13 +1270,20 @@ class PdfPageViewInputTest {
         0,
     )
 
-    private fun createPdf(context: Context): File {
+    private fun createPdf(
+        context: Context,
+        pageHeight: Int = 300,
+        secondPageColor: Int = PDF_COLOR.argb,
+        thirdPageColor: Int? = null,
+    ): File {
         val file = File(context.cacheDir, "input-${UUID.randomUUID()}.pdf")
         val document = PdfDocument()
         try {
-            val page = document.startPage(PdfDocument.PageInfo.Builder(300, 300, 1).create())
-            page.canvas.drawColor(PDF_COLOR.argb)
-            document.finishPage(page)
+            listOfNotNull(PDF_COLOR.argb, secondPageColor, thirdPageColor).forEachIndexed { index, color ->
+                val page = document.startPage(PdfDocument.PageInfo.Builder(300, pageHeight, index + 1).create())
+                page.canvas.drawColor(color)
+                document.finishPage(page)
+            }
             file.outputStream().use(document::writeTo)
         } finally {
             document.close()

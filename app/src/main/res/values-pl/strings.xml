@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="confirm_incoming_pdfs">Dodać udostępnione pliki PDF do biblioteki? Liczba plików: %1$d</string>
     <string name="app_name">SeliaLists</string>
     <string name="tab_pdf">PDF</string>
     <string name="tab_setlists">Setlisty</string>
@@ -43,6 +44,9 @@
     <string name="choose_pdfs">Wybierz pliki PDF z biblioteki.</string>
     <string name="import_first">Najpierw zaimportuj pliki na karcie PDF.</string>
     <string name="action_failed">Nie udało się ukończyć działania.</string>
+    <string name="backup_needs_update">Ta kopia zapasowa używa nowszego formatu. Zaktualizuj SeliaLists i spróbuj ponownie.</string>
+    <string name="annotation_limit_reached">Ta zmiana przekracza limit złożoności adnotacji. Dotychczasowe adnotacje zostały zachowane.</string>
+    <string name="pdf_export_limit_reached">Ten PDF przekracza bezpieczny rozmiar eksportu dla dostępnej pamięci. Wyeksportuj mniejszy dokument. Oryginał został zachowany.</string>
     <string name="close">Zamknij</string>
     <string name="export">Eksportuj</string>
     <string name="annotate">Dodaj adnotację</string>
@@ -94,6 +98,8 @@
     <string name="undo">Cofnij</string>
     <string name="redo">Ponów</string>
     <string name="done">Gotowe</string>
+    <string name="hide_editing_tools">Ukryj narzędzia</string>
+    <string name="show_editing_tools">Pokaż narzędzia</string>
     <string name="previous">Poprzednia</string>
     <string name="next">Następna</string>
     <string name="pdf_page">Strona PDF %1$d z %2$d</string>
@@ -127,7 +133,22 @@
     <string name="backup_restore_summary">Utwórz, udostępnij lub przywróć kopię ZIP</string>
     <string name="language_summary">Wybierz język aplikacji</string>
     <string name="appearance">Wygląd</string>
-    <string name="appearance_summary">Wybierz jasny lub ciemny motyw</string>
+    <string name="appearance_summary">Wybierz tryb i motyw kolorystyczny</string>
+    <string name="theme_mode">Tryb</string>
+    <string name="theme_system">Systemowy</string>
+    <string name="theme_palette">Motyw kolorystyczny</string>
+    <string name="theme_preview_summary">Każdy motyw ma jasny i ciemny podgląd.</string>
+    <string name="theme_monochrome">Monochromatyczny</string>
+    <string name="theme_ocean">Ocean</string>
+    <string name="theme_grove">Gaj</string>
+    <string name="theme_ember">Żar</string>
+    <string name="theme_iris">Irys</string>
+    <string name="theme_lagoon">Laguna</string>
+    <string name="theme_rose">Róża</string>
+    <string name="theme_slate">Łupek</string>
+    <string name="theme_custom">Własny</string>
+    <string name="theme_accent_hex">Kolor akcentu</string>
+    <string name="theme_accent_hex_hint">Sześć znaków szesnastkowych, na przykład #247668.</string>
     <string name="theme_light">Jasny</string>
     <string name="theme_dark">Ciemny</string>
     <string name="reader_tab_bookmark">Zakładka</string>
@@ -173,6 +194,10 @@
     <string name="language_polish">Polski</string>
     <string name="keep_screen_awake">Nie wygaszaj ekranu</string>
     <string name="page_fit">Dopasowanie strony</string>
+    <string name="pdf_zoom">Powiększenie PDF</string>
+    <string name="pdf_zoom_status">Bieżące %1$d%% · Zapisane domyślne %2$d%%</string>
+    <string name="save_pdf_zoom">Zapisz jako domyślne dla wszystkich PDF</string>
+    <string name="reset_pdf_zoom">Przywróć powiększenie 100%</string>
     <string name="fit_page">Strona</string>
     <string name="fit_width">Szerokość</string>
     <string name="page_turn_taps">Zmiana strony dotknięciem</string>
@@ -184,7 +209,7 @@
     <string name="medium">Średnie</string>
     <string name="large">Duże</string>
     <string name="app_version">Wersja</string>
-    <string name="android_requirement">Wymaga Androida 10 lub nowszego</string>
+    <string name="android_requirement">Wymaga Androida 9 lub nowszego</string>
     <string name="privacy_offline">Offline. Bez konta i zbierania danych.</string>
     <string name="privacy_policy">Polityka prywatności</string>
     <string name="license">Licencja</string>
@@ -195,6 +220,9 @@
     <string name="underline">Podkreślenie</string>
     <string name="strike_through">Przekreślenie</string>
     <string name="text_box">Pole tekstowe</string>
+    <string name="insert_text">Wstaw tekst</string>
+    <string name="plain_text_tool">Tekst</string>
+    <string name="plain_text_too_long">Ten tekst nie mieści się na stronie.</string>
     <string name="line">Linia</string>
     <string name="arrow">Strzałka</string>
     <string name="rectangle">Prostokąt</string>

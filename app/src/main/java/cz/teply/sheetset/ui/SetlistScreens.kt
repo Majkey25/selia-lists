@@ -1,6 +1,8 @@
 package cz.teply.sheetset.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.scrollBy
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -43,8 +46,12 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -64,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import cz.teply.sheetset.R
+import cz.teply.sheetset.data.MAX_TITLE_LENGTH
 import cz.teply.sheetset.data.Score
 import cz.teply.sheetset.data.Setlist
 import kotlinx.coroutines.Job
@@ -150,7 +158,7 @@ fun SetlistsScreen(
                 OutlinedTextField(
                     modifier = Modifier.weight(1f),
                     value = query,
-                    onValueChange = { query = it },
+                    onValueChange = { query = it.take(MAX_TITLE_LENGTH) },
                     label = { Text(stringResource(R.string.search_setlists)) },
                     singleLine = true,
                 )
@@ -352,54 +360,43 @@ fun SetlistDetail(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     embedded: Boolean = false,
+    handleEditingBack: Boolean = true,
 ) {
-    var addDialog by remember { mutableStateOf(false) }
+    var addDialog by rememberSaveable(setlist.id) { mutableStateOf(false) }
     var editing by rememberSaveable(setlist.id) { mutableStateOf(false) }
     val scoreById = remember(scores) { scores.associateBy(Score::id) }
-    val displayedScores = remember(setlist.id) {
-        mutableStateListOf<SetlistScoreEntry>().apply {
-            addAll(setlist.scoreIds.toSetlistEntries())
-        }
+    val displayedScores = remember(setlist.id, setlist.scoreIds) {
+        setlist.scoreIds.toSetlistEntries().toMutableStateList()
     }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val maxAutoScroll = with(LocalDensity.current) { 28.dp.toPx() }
-    val rowHeight = with(LocalDensity.current) { SetlistRowHeight.toPx() }
+    var rowHeight by remember { mutableFloatStateOf(0f) }
     var draggedIndex by remember { mutableIntStateOf(-1) }
     var dragOrigin by remember { mutableIntStateOf(-1) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     var dragPointerY by remember { mutableFloatStateOf(0f) }
-    var dragSource by remember { mutableStateOf<List<SetlistScoreEntry>>(emptyList()) }
+    var dragSource by remember { mutableStateOf<Setlist?>(null) }
     var draggedKey by remember { mutableStateOf<String?>(null) }
-    var awaitingPersistence by remember { mutableStateOf(false) }
     var autoScrollJob by remember { mutableStateOf<Job?>(null) }
     var autoScrollDelta by remember { mutableFloatStateOf(0f) }
-    val interactionEnabled = !busy && !awaitingPersistence
-
-    LaunchedEffect(setlist.scoreIds, busy) {
-        if (!busy && dragOrigin < 0) {
-            displayedScores.clear()
-            displayedScores.addAll(setlist.scoreIds.toSetlistEntries())
-            awaitingPersistence = false
-        }
-    }
+    val interactionEnabled = !busy
 
     fun requestReorder(fromIndex: Int, toIndex: Int) {
-        if (!interactionEnabled || fromIndex == toIndex) return
-        val reordered = displayedScores.toList().moved(fromIndex, toIndex)
-        displayedScores.clear()
-        displayedScores.addAll(reordered)
-        awaitingPersistence = true
-        actions.reorderScores(setlist.id, reordered.map(SetlistScoreEntry::scoreId))
+        if (!interactionEnabled || dragSource != null || fromIndex == toIndex) return
+        val scoreIds = setlist.scoreIds.moved(fromIndex, toIndex)
+        if (scoreIds == setlist.scoreIds) return
+        actions.reorderScores(setlist, scoreIds)
     }
 
     fun updateDragPreview() {
-        val from = dragOrigin.takeIf { it >= 0 } ?: return
+        val source = dragSource ?: return
+        if (source.id != setlist.id || source.scoreIds != setlist.scoreIds) return
         val target = targetIndexForDrag(
-            origin = from,
+            origin = dragOrigin,
             distance = dragOffset,
             rowHeight = rowHeight,
-            lastIndex = dragSource.lastIndex,
+            lastIndex = source.scoreIds.lastIndex,
         )
         val current = draggedIndex
         if (target == current) return
@@ -435,30 +432,36 @@ fun SetlistDetail(
 
     fun finishDrag(commit: Boolean) {
         stopAutoScroll()
+        val source = dragSource ?: return
         val from = dragOrigin
         val to = draggedIndex
-        if (commit && from in setlist.scoreIds.indices && to in setlist.scoreIds.indices) {
-            if (from != to) {
-                awaitingPersistence = true
-                actions.reorderScores(
-                    setlist.id,
-                    displayedScores.map(SetlistScoreEntry::scoreId),
-                )
-            } else {
-                displayedScores.clear()
-                displayedScores.addAll(setlist.scoreIds.toSetlistEntries())
-            }
-        } else {
-            displayedScores.clear()
-            displayedScores.addAll(setlist.scoreIds.toSetlistEntries())
+        val scoreIds = displayedScores.map(SetlistScoreEntry::scoreId)
+        if (commit && interactionEnabled && source.id == setlist.id &&
+            source.scoreIds == setlist.scoreIds && from != to && scoreIds != source.scoreIds
+        ) {
+            actions.reorderScores(source, scoreIds)
         }
+        displayedScores.clear()
+        displayedScores.addAll(setlist.scoreIds.toSetlistEntries())
         draggedIndex = -1
         dragOrigin = -1
         dragOffset = 0f
         dragPointerY = 0f
-        dragSource = emptyList()
+        dragSource = null
         draggedKey = null
     }
+
+    LaunchedEffect(setlist.id, setlist.scoreIds, busy) {
+        if (dragSource != null) finishDrag(commit = false)
+    }
+
+    fun exitEditing() {
+        if (dragOrigin >= 0) finishDrag(commit = false)
+        editing = false
+    }
+
+    val navigateBack = if (editing) ::exitEditing else onBack
+    BackHandler(enabled = editing && handleEditingBack && !addDialog, onBack = ::exitEditing)
 
     fun dragBy(amount: Float) {
         val currentIndex = dragOrigin.takeIf { it >= 0 } ?: return
@@ -485,18 +488,24 @@ fun SetlistDetail(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Button(
-                    enabled = interactionEnabled,
+                    enabled = editing || interactionEnabled,
                     shape = MaterialTheme.shapes.small,
-                    onClick = { addDialog = true },
+                    onClick = { if (editing) exitEditing() else addDialog = true },
                 ) {
-                    Text(stringResource(R.string.add_pdfs))
+                    if (editing) {
+                        Icon(painterResource(R.drawable.ic_done_24), contentDescription = null)
+                    }
+                    Text(
+                        stringResource(if (editing) R.string.done else R.string.add_pdfs),
+                        modifier = if (editing) Modifier.padding(start = 8.dp) else Modifier,
+                    )
                 }
-                if (setlist.scoreIds.isNotEmpty()) {
+                if (editing || setlist.scoreIds.isNotEmpty()) {
                     TextButton(
                         enabled = interactionEnabled,
-                        onClick = { editing = !editing },
+                        onClick = { if (editing) addDialog = true else editing = true },
                     ) {
-                        Text(stringResource(if (editing) R.string.done else R.string.edit_order))
+                        Text(stringResource(if (editing) R.string.add_pdfs else R.string.edit_order))
                     }
                 }
             }
@@ -523,7 +532,7 @@ fun SetlistDetail(
                                 dragKey = entry.key,
                                 index = index,
                                 editing = editing,
-                                enabled = interactionEnabled,
+                                enabled = interactionEnabled && (draggedKey == null || entry.key == draggedKey),
                                 dragging = entry.key == draggedKey,
                                 dragOffset = if (entry.key == draggedKey) {
                                     dragOffset - (draggedIndex - dragOrigin) * rowHeight
@@ -531,18 +540,18 @@ fun SetlistDetail(
                                     0f
                                 },
                                 actions = actions,
-                                onDragStart = {
-                                    dragSource = displayedScores.toList()
+                                onDragStart = start@{
+                                    val item = listState.layoutInfo.visibleItemsInfo
+                                        .firstOrNull { it.key == entry.key } ?: return@start
+                                    rowHeight = item.size.toFloat()
+                                    dragSource = setlist
                                     draggedKey = entry.key
                                     draggedIndex = index
                                     dragOrigin = index
                                     dragOffset = 0f
-                                    dragPointerY = listState.layoutInfo.visibleItemsInfo
-                                        .firstOrNull { it.key == entry.key }
-                                        ?.let { it.offset + it.size / 2f }
-                                        ?: 0f
+                                    dragPointerY = item.offset + item.size / 2f
                                 },
-                                onDrag = ::dragBy,
+                                onDrag = { amount -> dragBy(amount) },
                                 onDragEnd = { finishDrag(commit = true) },
                                 onDragCancel = { finishDrag(commit = false) },
                                 onMove = { target -> requestReorder(index, target) },
@@ -556,14 +565,14 @@ fun SetlistDetail(
     }
     if (embedded) {
         Column(modifier.fillMaxSize()) {
-            SetlistHeader(setlist.name, onBack, statusBarPadding = false)
+            SetlistHeader(setlist.name, navigateBack, statusBarPadding = false)
             HorizontalDivider()
             detail(Modifier.weight(1f))
         }
     } else {
         Scaffold(
             modifier = modifier,
-            topBar = { SetlistHeader(setlist.name, onBack) },
+            topBar = { SetlistHeader(setlist.name, navigateBack) },
         ) { padding ->
             detail(Modifier.padding(padding))
         }
@@ -633,17 +642,28 @@ private fun SetlistScoreRow(
     val down = stringResource(R.string.move_down)
     val remove = stringResource(R.string.remove)
     val reorder = stringResource(R.string.reorder)
+    val currentOnDragStart by rememberUpdatedState(onDragStart)
+    val currentOnDrag by rememberUpdatedState(onDrag)
+    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+    val currentOnDragCancel by rememberUpdatedState(onDragCancel)
     val dragScale by animateFloatAsState(setlistDragScale(dragging), label = "setlist-drag-scale")
+    val rowShape = MaterialTheme.shapes.small
     Row(
         Modifier.fillMaxWidth().height(SetlistRowHeight)
-            .zIndex(if (dragging) 1f else 0f).graphicsLayer {
-            translationY = if (dragging) dragOffset else 0f
-            shadowElevation = if (dragging) 8.dp.toPx() else 0f
-            scaleX = dragScale
-            scaleY = dragScale
-        }.clickable(enabled = !editing && enabled) {
-            actions.openSetlistScore(setlist.id, index)
-        }.padding(vertical = 10.dp),
+            .zIndex(if (dragging) 1f else 0f)
+            .graphicsLayer {
+                translationY = if (dragging) dragOffset else 0f
+                shape = rowShape
+                shadowElevation = if (dragging) 8.dp.toPx() else 0f
+                scaleX = dragScale
+                scaleY = dragScale
+            }
+            .then(
+                if (dragging) Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, rowShape)
+                else Modifier,
+            )
+            .clickable(enabled = !editing && enabled) { actions.openSetlistScore(setlist.id, index) }
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -660,11 +680,11 @@ private fun SetlistScoreRow(
         )
         if (editing) {
             val accessibilityActions = buildList {
-                if (enabled && index > 0) add(CustomAccessibilityAction(up) {
+                if (enabled && !dragging && index > 0) add(CustomAccessibilityAction(up) {
                     onMove(index - 1)
                     true
                 })
-                if (enabled && index < setlist.scoreIds.lastIndex) {
+                if (enabled && !dragging && index < setlist.scoreIds.lastIndex) {
                     add(CustomAccessibilityAction(down) {
                         onMove(index + 1)
                         true
@@ -679,12 +699,12 @@ private fun SetlistScoreRow(
                 }.pointerInput(dragKey, enabled) {
                     if (enabled) {
                         detectDragGestures(
-                            onDragStart = { onDragStart() },
-                            onDragEnd = onDragEnd,
-                            onDragCancel = onDragCancel,
+                            onDragStart = { currentOnDragStart() },
+                            onDragEnd = { currentOnDragEnd() },
+                            onDragCancel = { currentOnDragCancel() },
                         ) { change, amount ->
                             change.consume()
-                            onDrag(amount.y)
+                            currentOnDrag(amount.y)
                         }
                     }
                 },
@@ -697,8 +717,8 @@ private fun SetlistScoreRow(
             }
             IconButton(
                 modifier = Modifier.semantics { contentDescription = remove },
-                enabled = enabled,
-                onClick = { actions.removeScore(setlist.id, index) },
+                enabled = enabled && !dragging,
+                onClick = { actions.removeScore(setlist, index) },
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_delete_24),
@@ -715,7 +735,14 @@ private fun AddScoresDialog(
     onDismiss: () -> Unit,
     onAdd: (List<String>) -> Unit,
 ) {
-    val selected = remember { mutableStateListOf<String>() }
+    val selected = rememberSaveable(
+        saver = listSaver<SnapshotStateList<String>, String>(
+            save = { it.toList() },
+            restore = { it.toMutableStateList() },
+        ),
+    ) { mutableStateListOf<String>() }
+    val scoreIds = remember(scores) { scores.mapTo(mutableSetOf(), Score::id) }
+    val currentSelection = selected.filter(scoreIds::contains)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.add_pdfs)) },
@@ -726,18 +753,21 @@ private fun AddScoresDialog(
                 LazyColumn(Modifier.heightIn(max = 400.dp)) {
                     itemsIndexed(scores, key = { _, score -> score.id }) { _, score ->
                         Row(
-                            Modifier.fillMaxWidth().clickable {
-                                if (score.id in selected) selected.remove(score.id)
-                                else selected.add(score.id)
-                            }.padding(vertical = 8.dp),
+                            Modifier.fillMaxWidth().toggleable(
+                                value = score.id in selected,
+                                role = Role.Checkbox,
+                                onValueChange = { checked ->
+                                    if (checked) {
+                                        if (score.id !in selected) selected.add(score.id)
+                                    } else selected.remove(score.id)
+                                },
+                            ).padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Checkbox(
                                 checked = score.id in selected,
-                                onCheckedChange = { checked ->
-                                    if (checked) selected.add(score.id) else selected.remove(score.id)
-                                },
+                                onCheckedChange = null,
                             )
                             Text(score.title)
                         }
@@ -746,7 +776,7 @@ private fun AddScoresDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = selected.isNotEmpty(), onClick = { onAdd(selected.toList()) }) {
+            TextButton(enabled = currentSelection.isNotEmpty(), onClick = { onAdd(currentSelection) }) {
                 Text(stringResource(R.string.add))
             }
         },
