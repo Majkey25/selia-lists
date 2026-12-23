@@ -17,7 +17,6 @@ import cz.teply.sheetset.MainActivity
 import cz.teply.sheetset.settings.PageFit
 import java.io.File
 import java.util.UUID
-import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.min
@@ -159,66 +158,173 @@ class PdfPageViewInputTest {
     }
 
     @Test
-    fun adjacentReaderTurnsDrawTheRequestedPageInTheSameFrame() {
+    fun turnsToNearbyPagesAndScoresDrawInTheSameFrame() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val score = createPdf(context, secondPageColor = Color.RED)
+        val nextScore = createPdf(context, secondPageColor = Color.GREEN)
+        try {
+            scenario.onActivity { view.showPage(score, 0, next = PdfPageTarget(score, 1)) }
+            awaitIdle()
+            scenario.onActivity {
+                view.showPage(score, 1, previous = PdfPageTarget(score, 0), next = PdfPageTarget(nextScore, 1))
+                assertEquals(Color.RED, drawCenterPixel())
+                view.showPage(score, 0, next = PdfPageTarget(score, 1))
+                assertEquals(PDF_COLOR.argb, drawCenterPixel())
+                view.showPage(score, 1, previous = PdfPageTarget(score, 0), next = PdfPageTarget(nextScore, 1))
+            }
+            awaitIdle()
+            scenario.onActivity {
+                view.showPage(nextScore, 1, previous = PdfPageTarget(score, 1))
+                assertEquals("Crossing into the next score must not wait", Color.GREEN, drawCenterPixel())
+                view.showPage(source, 1)
+                assertEquals("An unprepared page shows blank paper", Color.WHITE, drawCenterPixel())
+            }
+            awaitRenderedPage()
+        } finally {
+            score.delete()
+            nextScore.delete()
+        }
+    }
+
+    @Test
+    fun loaderPreparesTheTurnedPageFirstAndKeepsWithinItsBudget() {
+        val score = createPdf(
+            ApplicationProvider.getApplicationContext(), secondPageColor = Color.RED, thirdPageColor = Color.GREEN,
+        )
+        val loader = PdfPageLoader(cacheBytes = 3 * 300 * 300 * 4L)
+        fun request(file: File, index: Int) = PdfPageRequest(PdfSource(file), index, 300, 300, PageFit.PAGE, 1f)
+        val loaded = mutableListOf<Int?>()
+        val client = object : PdfPageLoader.Client {
+            override var wantedPage: PdfPageRequest? = null
+            override var shownPage: RenderedPdfPage? = null
+            override var nearbyPages = emptyList<PdfPageRequest>()
+            override val wantedDetail: PdfDetailRequest? = null
+            override fun onPageLoaded(page: RenderedPdfPage?) {
+                wantedPage = null
+                shownPage = page
+                loaded += page?.bitmap?.getPixel(150, 150)
+            }
+            override fun onDetailLoaded(request: PdfDetailRequest, bitmap: Bitmap?) = Unit
+        }
+        try {
+            scenario.onActivity {
+                loader.add(client)
+                client.nearbyPages = listOf(request(score, 0), request(score, 2), request(source, 0))
+                loader.update()
+                // The musician turns while the first neighbor is still rendering.
+                client.wantedPage = request(score, 1)
+                loader.update()
+            }
+            awaitIdle(loader)
+            scenario.onActivity {
+                assertEquals(listOf<Int?>(Color.RED), loaded)
+                assertFalse(requireNotNull(client.shownPage).bitmap.isRecycled)
+                assertTrue("Both neighbors stay ready", loader.cached(request(score, 0)) != null)
+                assertTrue("Both neighbors stay ready", loader.cached(request(score, 2)) != null)
+                assertTrue("A page over the budget is skipped", loader.cached(request(source, 0)) == null)
+                client.wantedPage = request(source, 0)
+                loader.update()
+            }
+            awaitIdle(loader)
+            scenario.onActivity {
+                assertEquals(listOf<Int?>(Color.RED, PDF_COLOR.argb), loaded)
+                assertTrue("The page turned away from makes room", loader.cached(request(score, 1)) == null)
+                loader.preparesPages = false
+                assertTrue("Only the shown page stays in the background", loader.cached(request(score, 0)) == null)
+                assertFalse(requireNotNull(client.shownPage).bitmap.isRecycled)
+            }
+        } finally {
+            scenario.onActivity {
+                loader.remove(client)
+                loader.close()
+            }
+            score.delete()
+        }
+    }
+
+    @Test
+    fun swipeDragsTheNextPageInAndSettlesOnIt() {
         val score = createPdf(ApplicationProvider.getApplicationContext(), secondPageColor = Color.RED)
         try {
-            scenario.onActivity { view.showPage(score, 0) }
-            awaitRenderedPage()
-            awaitRenderQueue()
             scenario.onActivity {
-                view.showPage(score, 1)
-                assertEquals(Color.RED, drawCenterPixel())
-                view.showPage(score, 0)
-                assertEquals(PDF_COLOR.argb, drawCenterPixel())
-                view.showPage(source, 1)
-                assertEquals(Color.rgb(18, 18, 18), drawCenterPixel())
+                view.onNextPage = { view.showPage(score, 1, previous = PdfPageTarget(score, 0)) }
+                view.showPage(score, 0, next = PdfPageTarget(score, 1))
             }
-            awaitRenderedPage()
+            awaitIdle()
+            val from = viewPoint(0.9f)
+            val to = viewPoint(0.2f)
+            val downTime = SystemClock.uptimeMillis()
+            send(event(downTime, downTime, MotionEvent.ACTION_DOWN, Pointer(0, FINGER, from)))
+            send(event(downTime, downTime + 20, MotionEvent.ACTION_MOVE, Pointer(0, FINGER, to)))
+            assertEquals("The shown page follows the finger", PDF_COLOR.argb, colorAt(0.15f))
+            assertEquals("The next page follows it in", Color.RED, colorAt(0.8f))
+
+            send(event(downTime, downTime + 40, MotionEvent.ACTION_UP, Pointer(0, FINGER, to)))
+            awaitColorAt(0.01f, Color.RED)
+            assertEquals(Color.RED, colorAt(0.99f))
         } finally {
             score.delete()
         }
     }
 
     @Test
-    fun immediateTurnUsesTheQueuedPageInsteadOfRenderingItTwice() {
-        val queue = renderQueue()
-        val marker = java.util.concurrent.CountDownLatch(1)
-        var pixel = Color.TRANSPARENT
+    fun swipeWithoutATurnReturnsThePage() {
+        awaitIdle()
+        val downTime = SystemClock.uptimeMillis()
+        send(event(downTime, downTime, MotionEvent.ACTION_DOWN, Pointer(0, FINGER, viewPoint(0.9f))))
+        send(event(downTime, downTime + 20, MotionEvent.ACTION_MOVE, Pointer(0, FINGER, viewPoint(0.2f))))
+        assertEquals("Without a next page the edge resists", Color.rgb(18, 18, 18), colorAt(0.99f))
+        send(event(downTime, downTime + 40, MotionEvent.ACTION_CANCEL, Pointer(0, FINGER, viewPoint(0.2f))))
+        awaitColorAt(0.99f, PDF_COLOR.argb)
+    }
+
+    @Test
+    fun zoomedPageGetsDetailForTheVisibleRegionAndDropsItAfterReset() {
+        scenario.onActivity { view.showPage(source, 0, zoom = 5f) }
+        awaitIdle()
+        scenario.onActivity {
+            val detail = requireNotNull(view.detailBitmap)
+            assertEquals(view.width, detail.width)
+            assertEquals(view.height, detail.height)
+        }
+        assertEquals(PDF_COLOR.argb, pageCenterColor())
+
+        scenario.onActivity {
+            view.showPage(source, 1, zoom = 5f)
+            val late = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+            view.onDetailLoaded(PdfDetailRequest(PdfSource(source), 0, 80, 80, 0, 0, 8, 8), late)
+            assertTrue("Detail of the page turned away from is dropped", late.isRecycled)
+            assertTrue(view.detailBitmap !== late)
+        }
+        awaitIdle()
+
+        scenario.onActivity { view.showPage(source, 1, zoom = 1f) }
+        awaitIdle()
+        scenario.onActivity { assertTrue(view.detailBitmap == null) }
+        assertEquals(PDF_COLOR.argb, pageCenterColor())
+    }
+
+    @Test
+    fun batchedPenSamplesAllBecomePartOfTheStroke() {
+        val added = mutableListOf<PageAnnotation>()
         scenario.onActivity {
             view.tool = ReaderTool.PEN
-            view.tool = ReaderTool.VIEW
-            // This marker travels behind the preparation but ahead of any second render.
-            queue.execute {
-                view.post {
-                    pixel = drawCenterPixel()
-                    marker.countDown()
-                }
-            }
-            view.showPage(source, 1)
+            view.onAddAnnotation = added::add
         }
-        assertTrue(marker.await(5, TimeUnit.SECONDS))
-        assertEquals(PDF_COLOR.argb, pixel)
-    }
+        val downTime = SystemClock.uptimeMillis()
+        send(event(downTime, downTime, MotionEvent.ACTION_DOWN, Pointer(0, FINGER, pagePoint(0.2f, 0.2f))))
+        val batch = event(downTime, downTime + 4, MotionEvent.ACTION_MOVE, Pointer(0, FINGER, pagePoint(0.4f, 0.3f)))
+        for ((offset, point) in listOf(8L to pagePoint(0.5f, 0.6f), 12L to pagePoint(0.8f, 0.8f))) {
+            batch.addBatch(downTime + offset, point.x, point.y, 1f, 1f, 0)
+        }
+        assertEquals(2, batch.historySize)
+        send(batch)
+        send(event(downTime, downTime + 16, MotionEvent.ACTION_UP, Pointer(0, FINGER, pagePoint(0.8f, 0.8f))))
 
-    @Test
-    fun spreadPreparesTheNextPageOnTheSameSide() {
-        val score = createPdf(ApplicationProvider.getApplicationContext(), secondPageColor = Color.RED,
-            thirdPageColor = Color.GREEN)
-        try {
-            scenario.onActivity { activity ->
-                view = PdfPageView(activity, twoPage = true)
-                activity.setContentView(view)
-                view.showPage(score, 0)
-            }
-            awaitRenderedPage()
-            awaitRenderQueue()
-            scenario.onActivity {
-                view.showPage(score, 2)
-                assertEquals(Color.GREEN, drawCenterPixel())
-            }
-        } finally {
-            score.delete()
-        }
+        val points = (added.single() as InkAnnotation).points
+        assertEquals(4, points.size)
+        assertEquals(0.4f, points[1].x, 0.002f)
+        assertEquals(0.6f, points[2].y, 0.002f)
     }
 
     @Test
@@ -238,7 +344,7 @@ class PdfPageViewInputTest {
                 send(event(downTime, downTime + 10, MotionEvent.ACTION_MOVE, Pointer(0, FINGER, end)))
                 scenario.onActivity {
                     view.showPage(file, index)
-                    assertEquals(Color.rgb(18, 18, 18), drawCenterPixel())
+                    assertEquals(Color.WHITE, drawCenterPixel())
                     val up = event(downTime, downTime + 20, MotionEvent.ACTION_UP, Pointer(0, FINGER, end))
                     view.dispatchTouchEvent(up)
                     up.recycle()
@@ -401,18 +507,18 @@ class PdfPageViewInputTest {
                 view.pageFit = PageFit.WIDTH
                 view.showPage(tallSource, 0)
             }
-            awaitRenderQueue()
+            awaitIdle()
             val bitmap = renderedBitmap()
             for (part in 0..1) {
                 scenario.onActivity {
                     view.layout(0, 0, 300, 600)
                     view.setHalfPagePart(part, halfPageMode = true)
                 }
-                awaitRenderQueue()
+                awaitIdle()
                 assertEquals(if (part == 0) 300f else -300f, viewport().panY, 0.001f)
 
                 scenario.onActivity { view.layout(0, 0, 300, 300) }
-                awaitRenderQueue()
+                awaitIdle()
 
                 val resized = viewport()
                 assertEquals(
@@ -435,13 +541,13 @@ class PdfPageViewInputTest {
             view.layout(0, 0, 300, 300)
             view.showPage(source, 1)
         }
-        awaitRenderQueue()
+        awaitIdle()
         assertEquals(300, renderedBitmap().width)
         assertEquals(300, renderedBitmap().height)
         val before = viewport()
 
         scenario.onActivity { view.layout(0, 0, 500, 500) }
-        awaitRenderQueue()
+        awaitIdle()
 
         assertEquals(500, renderedBitmap().width)
         assertEquals(500, renderedBitmap().height)
@@ -457,7 +563,7 @@ class PdfPageViewInputTest {
             view.showPage(File(source.parentFile, "missing-${UUID.randomUUID()}.pdf"), 0)
         }
 
-        assertTrue(failed.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue(failed.await(5, TimeUnit.SECONDS))
         assertEquals(Color.rgb(18, 18, 18), pageCenterColor())
         scenario.onActivity { view.showPage(source, 0) }
         awaitRenderedPage()
@@ -480,7 +586,7 @@ class PdfPageViewInputTest {
 
     @Test
     fun repeatedResizePreservesZoomAndRenderedBitmap() {
-        awaitRenderQueue()
+        awaitIdle()
         val downTime = SystemClock.uptimeMillis()
         var eventTime = downTime
         var first = pagePoint(0.45f, 0.5f)
@@ -518,7 +624,7 @@ class PdfPageViewInputTest {
 
         repeat(3) {
             scenario.onActivity { view.layout(0, 0, view.width - 10, view.height - 10) }
-            awaitRenderQueue()
+            awaitIdle()
             val after = viewport()
             val resizedBitmap = renderedBitmap()
             assertEquals(
@@ -538,7 +644,7 @@ class PdfPageViewInputTest {
         try {
             scenario.onActivity { view.showPage(replacement, 0) }
             awaitRenderedPage()
-            awaitRenderQueue()
+            awaitIdle()
             scenario.onActivity {
                 assertTrue(view.isAttachedToWindow)
                 val parent = view.parent as ViewGroup
@@ -1113,27 +1219,22 @@ class PdfPageViewInputTest {
         scenario.onActivity { assertEquals(listOf(text), view.annotations) }
     }
 
-    private fun awaitRenderQueue() {
-        instrumentation.waitForIdleSync()
-        renderQueue().submit(Runnable {}).get(5, TimeUnit.SECONDS)
-        instrumentation.waitForIdleSync()
-    }
-
-    private fun renderQueue(): ExecutorService {
-        lateinit var executor: ExecutorService
-        scenario.onActivity {
-            executor = PdfPageView::class.java.getDeclaredField("executor")
-                .apply { isAccessible = true }.get(view) as ExecutorService
+    private fun awaitIdle(loader: PdfPageLoader = view.loader) {
+        val deadline = SystemClock.uptimeMillis() + 5_000
+        var idle = false
+        while (!idle) {
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { idle = loader.isIdle }
+            if (!idle) {
+                check(SystemClock.uptimeMillis() < deadline) { "Page loader stayed busy" }
+                SystemClock.sleep(10)
+            }
         }
-        return executor
     }
 
     private fun renderedBitmap(): Bitmap {
         var bitmap: Bitmap? = null
-        scenario.onActivity {
-            bitmap = PdfPageView::class.java.getDeclaredField("bitmap")
-                .apply { isAccessible = true }.get(view) as Bitmap?
-        }
+        scenario.onActivity { bitmap = view.shownPage?.bitmap }
         return requireNotNull(bitmap)
     }
 
@@ -1151,11 +1252,27 @@ class PdfPageViewInputTest {
         return color
     }
 
-    private fun drawCenterPixel(): Int {
+    private fun viewPoint(x: Float) = Point(view.width * x, view.height / 2f)
+
+    private fun colorAt(x: Float): Int {
+        var color = Color.TRANSPARENT
+        scenario.onActivity { color = drawPixel((view.width * x).toInt(), view.height / 2) }
+        return color
+    }
+
+    private fun awaitColorAt(x: Float, expected: Int) {
+        val deadline = SystemClock.uptimeMillis() + 5_000
+        while (colorAt(x) != expected && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(20)
+        assertEquals(expected, colorAt(x))
+    }
+
+    private fun drawCenterPixel(): Int = drawPixel(view.width / 2, view.height / 2)
+
+    private fun drawPixel(x: Int, y: Int): Int {
         val output = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         return try {
             view.draw(Canvas(output))
-            output.getPixel(view.width / 2, view.height / 2)
+            output.getPixel(x, y)
         } finally {
             output.recycle()
         }

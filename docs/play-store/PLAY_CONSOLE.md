@@ -1,6 +1,6 @@
 # Google Play Console publication worksheet
 
-Use these answers for the SeliaLists `0.5.0-alpha.16` closed-test AAB after artifact verification. Re-audit the artifact if the manifest, dependencies, external links, or data handling change.
+Use these answers for the SeliaLists `0.6.0-alpha.1` closed-test AAB after artifact verification. Re-audit the artifact if the manifest, dependencies, external links, or data handling change.
 
 ## Distribution channels
 
@@ -14,8 +14,8 @@ Build a signed GitHub installation APK separately with `:app:assembleRelease -Pd
 |---|---|
 | App name | `SeliaLists` |
 | Package | `com.majkeylab.sheetset` |
-| Version code | `21` |
-| Version name | `0.5.0-alpha.16` |
+| Version code | `34` |
+| Version name | `0.6.0-alpha.1` |
 | Default language | English (United States) |
 | App or game | App |
 | Category | Music & Audio |
@@ -107,11 +107,11 @@ Use the verified legal name, address, phone, and account type already stored in 
 
 ### English
 
-> Improved backup and deletion recovery, annotation saving, selection, erasing, two-finger zoom, and PDF export. Fixed setlist dragging, search, accessibility, and restoration of unfinished dialogs. Updated repository and privacy links.
+> Page turns no longer show a black screen. The next page and the next song in a setlist are ready before you turn, and pages follow your finger when you swipe. Zoomed notes stay sharp. Fast pen strokes keep their curves. Please try a setlist with several songs and tell us how page turns feel on your device.
 
 ### Čeština
 
-> Vylepšená obnova záloh a přerušeného mazání, ukládání a výběr anotací, guma, přiblížení dvěma prsty a export PDF. Opravené přetahování setlistů, hledání, přístupnost a obnova rozpracovaných dialogů. Aktualizované odkazy na repozitář a zásady soukromí.
+> Při otáčení stránek už neproblikne černá obrazovka. Další stránka i další skladba v setlistu jsou připravené předem a při přejetí jde stránka za prstem. Noty zůstávají ostré i po přiblížení a rychlé tahy perem mají hladké křivky. Zkuste prosím setlist s několika skladbami a napište nám, jak se na vašem zařízení otáčejí stránky.
 
 ## App content
 

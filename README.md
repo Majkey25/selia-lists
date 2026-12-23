@@ -5,7 +5,7 @@ Offline Android PDF organizer for musicians. Import scores, build unlimited setl
 [![Android CI](https://github.com/Majkey25/selia-lists/actions/workflows/android-ci.yml/badge.svg)](https://github.com/Majkey25/selia-lists/actions/workflows/android-ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/Majkey25/selia-lists?include_prereleases)](https://github.com/Majkey25/selia-lists/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-111111.svg)](LICENSE)
-![Android 10+](https://img.shields.io/badge/Android-10%2B-111111.svg)
+![Android 9+](https://img.shields.io/badge/Android-9%2B-111111.svg)
 ![Offline only](https://img.shields.io/badge/offline-only-111111.svg)
 
 <p align="center">
@@ -19,7 +19,8 @@ Offline Android PDF organizer for musicians. Import scores, build unlimited setl
 - Imports one or more PDFs through the Android file picker.
 - Stores private offline copies and validates each file before adding it.
 - Creates unlimited setlists with direct drag ordering and no duplicated PDFs.
-- Reads a setlist continuously across score boundaries.
+- Reads a setlist continuously across score boundaries. Neighboring pages and songs are prepared in advance, so turns do not wait for a render.
+- Drags pages with your finger and redraws zoomed notation at screen resolution.
 - Resumes the last page, stores searchable bookmarks, and jumps directly to bookmarked passages.
 - Offers Single, Half, and tablet Two-page layouts plus Bluetooth pedal and keyboard page turns.
 - Keeps Bookmark, Page, Gesture, Tools, and Annotation actions visible in the reader.
@@ -38,7 +39,7 @@ Offline Android PDF organizer for musicians. Import scores, build unlimited setl
 
 Download test builds from [GitHub Releases](https://github.com/Majkey25/selia-lists/releases). Google Play closed-test builds use the same source and the Play Console preparation documented in this repository.
 
-SeliaLists requires Android 10 or newer.
+SeliaLists requires Android 9 or newer.
 
 ## Build
 
@@ -74,6 +75,8 @@ flowchart TD
 [PdfPageView](app/src/main/java/cz/teply/sheetset/pdf/PdfPageView.kt) and [PdfExporter](app/src/main/java/cz/teply/sheetset/pdf/PdfExporter.kt) call the same [drawing code](app/src/main/java/cz/teply/sheetset/pdf/AnnotationRenderer.kt). To move editable marks to another device, use a library backup. Importing the exported PDF gives you the rendered marks as page content.
 
 SeliaLists uses one Android application module, Jetpack Compose, and platform PDF APIs. `LibraryRepository` stores PDFs and an atomic JSON catalog. Versioned typed annotations migrate old pen and highlighter data. `PdfPageView` and `PdfExporter` share one renderer so the on-screen page matches the non-destructive exported copy. Restore validates the complete ZIP in staging before an atomic directory swap with rollback.
+
+`PdfPageLoader` renders pages for every reader view on one worker. The page on screen always comes first, then the visible region of a zoomed page, then the neighbors. A memory budget based on the device limits how many pages stay ready.
 
 The app requests no runtime or sensitive platform permissions. Imported files stay in app-private storage. Export writes only to the location selected in the Android document picker.
 

@@ -13,6 +13,7 @@ import cz.teply.sheetset.data.LibraryRepository
 import cz.teply.sheetset.data.NewerBackupVersionException
 import cz.teply.sheetset.data.Bookmark
 import cz.teply.sheetset.data.PdfImport
+import cz.teply.sheetset.data.ReaderPositionUpdate
 import cz.teply.sheetset.data.Score
 import cz.teply.sheetset.data.Setlist
 import cz.teply.sheetset.pdf.DocumentAnnotations
@@ -54,9 +55,11 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
     )
     private val libraryMutationMutex = Mutex()
     private var readerOpenJob: Job? = null
+    private var neighborsJob: Job? = null
+    private val pendingPositions = LinkedHashMap<String, ReaderPositionUpdate>()
     private var restoringBackup = false
     private val mutableState = MutableStateFlow(
-        LibraryUiState(loading = true, settings = settingsStore.load()),
+        LibraryUiState(loading = true, ready = false, settings = settingsStore.load()),
     )
     val state = mutableState.asStateFlow()
 
@@ -174,6 +177,7 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
         val opening = readerOpenJob?.isActive == true
         readerOpenJob?.cancel()
         readerOpenJob = null
+        neighborsJob?.cancel()
         mutableState.update { it.copy(reader = null, loading = if (opening) false else it.loading) }
     }
 
@@ -200,54 +204,7 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun applyReaderPosition(reader: ReaderUiState, target: ReaderPosition) {
-        if (restoringBackup) return
-        val opening = readerOpenJob?.isActive == true
-        readerOpenJob?.cancel()
-        readerOpenJob = null
-        if (target.scoreIndex == reader.scoreIndex) {
-            val viewedAt = System.currentTimeMillis()
-            val updatedCatalog = state.value.catalog.saveReaderPosition(
-                reader.score.id,
-                target.pageIndex,
-                target.pagePart,
-                viewedAt,
-            )
-            val updatedScore = updatedCatalog.scores.first { it.id == reader.score.id }
-            mutableState.update {
-                it.copy(
-                    catalog = updatedCatalog,
-                    loading = if (opening) false else it.loading,
-                    reader = reader.copy(
-                        score = updatedScore,
-                        pageIndex = target.pageIndex,
-                        pagePart = target.pagePart,
-                    ),
-                )
-            }
-            viewModelScope.launch {
-                libraryMutationMutex.withLock {
-                    try {
-                        repository.saveReaderPosition(
-                            reader.score.id,
-                            target.pageIndex,
-                            target.pagePart,
-                            viewedAt,
-                        )
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (_: Exception) {
-                        mutableState.update { it.copy(error = R.string.action_failed) }
-                    }
-                }
-            }
-            return
-        }
-        openReader(
-            reader.scoreIds,
-            target.scoreIndex,
-            target.pageIndex,
-            target.pagePart,
-        )
+        openReader(reader.scoreIds, target.scoreIndex, target.pageIndex, target.pagePart)
     }
 
     fun saveAnnotations(
@@ -355,6 +312,7 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
         restoringBackup = true
         readerOpenJob?.cancel()
         readerOpenJob = null
+        neighborsJob?.cancel()
         mutableState.update { it.copy(loading = true, error = null, reader = null) }
         viewModelScope.launch {
             try {
@@ -367,6 +325,7 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
                         input.use { backup -> repository.restoreBackup(backup) }
                     }
                     annotationSaves.discardAll()
+                    pendingPositions.clear()
                     val catalog = repository.load()
                     mutableState.update {
                         it.copy(
@@ -419,21 +378,20 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
                                 lastViewedAtEpochMs = local.lastViewedAtEpochMs,
                             )
                         })
-                        val reader = it.reader?.let { current ->
-                            updatedCatalog.scores.firstOrNull { score -> score.id == current.score.id }
-                                ?.let { score -> current.copy(score = score) }
-                        }
                         it.copy(
                             catalog = updatedCatalog,
-                            reader = reader,
+                            reader = it.reader?.refreshed(updatedCatalog),
                             loading = restoringBackup,
+                            ready = true,
                             error = if (failed) R.string.action_failed else null,
                         )
                     }
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
-                    mutableState.update { it.copy(loading = restoringBackup, error = R.string.action_failed) }
+                    mutableState.update {
+                        it.copy(loading = restoringBackup, ready = true, error = R.string.action_failed)
+                    }
                 }
             }
         }
@@ -447,50 +405,111 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
     ) {
         if (restoringBackup) return
         val scoreId = scoreIds.getOrNull(scoreIndex) ?: return
+        val opening = readerOpenJob?.isActive == true
         readerOpenJob?.cancel()
+        readerOpenJob = null
+        val loaded = state.value.reader?.loadedScore(scoreId)
+        if (loaded != null) {
+            if (opening) mutableState.update { it.copy(loading = false) }
+            showReader(loaded, scoreIds, scoreIndex, pageIndex, pagePart)
+            return
+        }
         readerOpenJob = viewModelScope.launch {
             mutableState.update { it.copy(loading = true, error = null) }
             try {
-                val score = state.value.catalog.scores.firstOrNull { it.id == scoreId }
-                    ?: throw IllegalArgumentException("Score does not exist")
-                val file = withContext(Dispatchers.IO) { repository.pdfFile(score) }
-                val annotations = annotationSaveMutex.withLock {
-                    annotationSaves.pendingAnnotations(score.id) ?: repository.loadAnnotations(score.id)
-                }
-                libraryMutationMutex.withLock {
-                    val catalog = repository.saveReaderPosition(
-                        score.id,
-                        page = pageIndex,
-                        part = pagePart,
-                        viewedAt = System.currentTimeMillis(),
-                    )
-                    val scores = catalog.scores.associateBy(Score::id)
-                    val savedScore = scores.getValue(score.id)
-                    // A deletion can finish while this reader is opening.
-                    val remainingScoreIds = scoreIds.filter(scores::containsKey)
-                    val remainingScoreIndex = scoreIds.subList(0, scoreIndex).count(scores::containsKey)
-                    val pendingAnnotations = annotationSaves.pendingAnnotations(score.id)
-                    mutableState.update {
-                        it.copy(
-                            catalog = catalog,
-                            loading = false,
-                            reader = ReaderUiState(
-                                score = savedScore,
-                                file = file,
-                                scoreIds = remainingScoreIds,
-                                scoreIndex = remainingScoreIndex,
-                                pageIndex = pageIndex,
-                                pagePart = pagePart,
-                                annotations = it.reader?.takeIf { reader -> reader.score.id == score.id }?.annotations
-                                    ?: pendingAnnotations ?: annotations,
-                            ),
-                        )
-                    }
-                }
+                val score = loadScore(scoreId)
+                mutableState.update { it.copy(loading = false) }
+                showReader(score, scoreIds, scoreIndex, pageIndex, pagePart)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
                 mutableState.update { it.copy(loading = false, error = R.string.action_failed) }
+            }
+        }
+    }
+
+    private suspend fun loadScore(scoreId: String): LoadedScore {
+        val score = state.value.catalog.scores.firstOrNull { it.id == scoreId }
+            ?: throw IllegalArgumentException("Score does not exist")
+        val file = withContext(Dispatchers.IO) { repository.pdfFile(score) }
+        val annotations = annotationSaveMutex.withLock {
+            annotationSaves.pendingAnnotations(scoreId) ?: repository.loadAnnotations(scoreId)
+        }
+        return LoadedScore(file, score.pageCount, annotations)
+    }
+
+    /** Turns to a loaded score at once. Storage catches up afterwards. */
+    private fun showReader(
+        loaded: LoadedScore,
+        scoreIds: List<String>,
+        scoreIndex: Int,
+        pageIndex: Int,
+        pagePart: Int,
+    ) {
+        val position = ReaderPositionUpdate(scoreIds[scoreIndex], pageIndex, pagePart, System.currentTimeMillis())
+        mutableState.update { current ->
+            val catalog = current.catalog.saveReaderPosition(
+                position.scoreId, position.page, position.part, position.viewedAt,
+            )
+            // A deletion can finish while this score loads. Keep only the songs that still exist.
+            val reader = requireNotNull(ReaderUiState(
+                score = catalog.scores.first { it.id == position.scoreId },
+                file = loaded.file,
+                scoreIds = scoreIds,
+                scoreIndex = scoreIndex,
+                pageIndex = pageIndex,
+                pagePart = pagePart,
+                annotations = loaded.annotations,
+            ).refreshed(catalog))
+            val neighborIds = reader.neighborIds()
+            val nearby = current.reader?.let { it.nearby + (it.score.id to it.toLoadedScore()) }.orEmpty()
+                .filterKeys { it in neighborIds }
+            current.copy(catalog = catalog, reader = reader.copy(nearby = nearby))
+        }
+        saveReaderPosition(position)
+        loadNeighbors()
+    }
+
+    private fun saveReaderPosition(position: ReaderPositionUpdate) {
+        val saveQueued = pendingPositions.isNotEmpty()
+        pendingPositions[position.scoreId] = position
+        // One waiting save is enough. It takes the newest position of every score when its turn comes.
+        if (saveQueued) return
+        viewModelScope.launch {
+            libraryMutationMutex.withLock {
+                val positions = pendingPositions.values.toList()
+                pendingPositions.clear()
+                try {
+                    repository.saveReaderPositions(positions)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    mutableState.update { it.copy(error = R.string.action_failed) }
+                }
+            }
+        }
+    }
+
+    /** Loads the scores on both sides, so crossing into them needs no storage. */
+    private fun loadNeighbors() {
+        neighborsJob?.cancel()
+        val missing = state.value.reader?.let { it.neighborIds() - it.nearby.keys }.orEmpty()
+        if (missing.isEmpty()) return
+        neighborsJob = viewModelScope.launch {
+            for (scoreId in missing) {
+                val loaded = try {
+                    loadScore(scoreId)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // Turning to this score loads it again and reports the error.
+                    continue
+                }
+                // A turn or a closed reader cancels this job, so the result still belongs to a neighbor.
+                mutableState.update { current ->
+                    val reader = current.reader ?: return@update current
+                    current.copy(reader = reader.copy(nearby = reader.nearby + (scoreId to loaded)))
+                }
             }
         }
     }

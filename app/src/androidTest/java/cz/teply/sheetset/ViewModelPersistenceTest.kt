@@ -21,14 +21,12 @@ import cz.teply.sheetset.settings.AppSettings
 import cz.teply.sheetset.settings.ReaderLayout
 import java.io.File
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -175,10 +173,7 @@ class ViewModelPersistenceTest {
         } finally {
             mutex.unlock()
         }
-        val mutationMutex = SheetSetViewModel::class.java.getDeclaredField("libraryMutationMutex")
-            .apply { isAccessible = true }.get(viewModel) as Mutex
-        withTimeout(5_000) { mutationMutex.lock() }
-        mutationMutex.unlock()
+        awaitQueuedSaves()
 
         val savedScore = repository.load().scores.single()
         assertEquals(1, savedScore.lastPageIndex)
@@ -190,57 +185,116 @@ class ViewModelPersistenceTest {
     }
 
     @Test
-    fun repeatedScoreOpenCannotOvertakeQueuedPositionSave() = runBlocking {
-        instrumentation.runOnMainSync { viewModel.createSetlist("Repeated score position") }
-        val setlistId = awaitState { !it.loading && it.catalog.setlists.size == 1 }.catalog.setlists.single().id
-        instrumentation.runOnMainSync { viewModel.addScores(setlistId, listOf(score.id, score.id)) }
-        awaitState { !it.loading && it.catalog.setlists.single().scoreIds.size == 2 }
-        instrumentation.runOnMainSync { viewModel.openSetlistScore(setlistId, 0) }
-        awaitState { it.reader != null && !it.loading }
-        val field = SheetSetViewModel::class.java.getDeclaredField("libraryMutationMutex")
-            .apply { isAccessible = true }
-        val mutex = field.get(viewModel) as Mutex
-        val lockCalls = AtomicInteger()
-        val openingQueued = CompletableDeferred<Unit>()
-        field.set(viewModel, object : Mutex by mutex {
-            override suspend fun lock(owner: Any?) {
-                if (lockCalls.incrementAndGet() == 2) openingQueued.complete(Unit)
-                mutex.lock(owner)
-            }
-        })
+    fun turnsStayImmediateWhileStorageIsBusyAndKeepTheLastPosition() = runBlocking {
+        openSetlist(listOf(score.id, score.id))
+        val mutex = mutationMutex()
         mutex.lock()
         try {
-            val opening: Job
-            try {
-                instrumentation.runOnMainSync {
-                    viewModel.nextPage(ReaderLayout.SINGLE)
-                    viewModel.nextPage(ReaderLayout.SINGLE)
-                }
-                opening = readerOpenJob()
-                withTimeout(5_000) {
-                    // Release when opening queues correctly or incorrectly bypasses the pending save.
-                    select<Unit> {
-                        openingQueued.onAwait { }
-                        opening.onJoin { }
-                    }
-                }
-            } finally {
-                mutex.unlock()
+            instrumentation.runOnMainSync {
+                viewModel.nextPage(ReaderLayout.SINGLE)
+                viewModel.nextPage(ReaderLayout.SINGLE)
             }
-            withTimeout(5_000) {
-                opening.join()
-                mutex.lock()
-            }
-            mutex.unlock()
             val reader = requireNotNull(viewModel.state.value.reader)
             assertEquals(1, reader.scoreIndex)
             assertEquals(0, reader.pageIndex)
-            assertEquals(0, repository.load().scores.single().lastPageIndex)
-            assertEquals(0, viewModel.state.value.catalog.scores.single().lastPageIndex)
-            assertEquals(null, viewModel.state.value.error)
         } finally {
-            field.set(viewModel, mutex)
+            mutex.unlock()
         }
+        awaitQueuedSaves()
+        assertEquals(0, repository.load().scores.single().lastPageIndex)
+        assertEquals(0, viewModel.state.value.catalog.scores.single().lastPageIndex)
+        assertEquals(null, viewModel.state.value.error)
+    }
+
+    @Test
+    fun preparedNeighborOpensWithoutStorageAndKeepsEveryStroke() = runBlocking {
+        val source = File(root, "source.pdf")
+        instrumentation.runOnMainSync { viewModel.importPdfs(listOf(Uri.fromFile(source))) }
+        val second = awaitState { !it.loading && it.catalog.scores.size == 2 }.catalog.scores.last()
+        openSetlist(listOf(score.id, second.id))
+        awaitState { it.reader?.nearby?.containsKey(second.id) == true }
+        val storage = repositoryMutex()
+        storage.lock()
+        try {
+            instrumentation.runOnMainSync {
+                viewModel.nextPage(ReaderLayout.SINGLE)
+                viewModel.nextPage(ReaderLayout.SINGLE)
+            }
+            val opened = requireNotNull(viewModel.state.value.reader)
+            assertEquals(second.id, opened.score.id)
+            assertEquals(0, opened.pageIndex)
+            assertTrue(opened.annotations.pages.isEmpty())
+
+            instrumentation.runOnMainSync {
+                viewModel.previousPage(ReaderLayout.SINGLE)
+                val first = requireNotNull(viewModel.state.value.reader)
+                viewModel.saveAnnotations(score.id, 1, first.annotations.withPage(1, listOf(ink("before-turn"))))
+                viewModel.nextPage(ReaderLayout.SINGLE)
+                // The stroke that was still under the finger during the turn.
+                viewModel.saveAnnotations(score.id, 0, first.annotations.withPage(0, listOf(ink("after-turn"))))
+                viewModel.previousPage(ReaderLayout.SINGLE)
+            }
+            val returned = requireNotNull(viewModel.state.value.reader)
+            assertEquals(score.id, returned.score.id)
+            assertEquals(1, returned.pageIndex)
+            assertEquals(listOf("before-turn"), returned.annotations.pages.getValue(1).map { it.id })
+            assertEquals(listOf("after-turn"), returned.annotations.pages.getValue(0).map { it.id })
+        } finally {
+            storage.unlock()
+        }
+        awaitQueuedSaves()
+        withTimeout(5_000) { annotationSaves().awaitLatest() }
+        val persisted = repository.loadAnnotations(score.id)
+        assertEquals(listOf("before-turn"), persisted.pages.getValue(1).map { it.id })
+        assertEquals(listOf("after-turn"), persisted.pages.getValue(0).map { it.id })
+        assertEquals(listOf(1, 0), repository.load().scores.map(Score::lastPageIndex))
+        assertEquals(null, viewModel.state.value.error)
+    }
+
+    @Test
+    fun deletingAnotherScoreKeepsPageTurnsWorking() = runBlocking {
+        val source = File(root, "source.pdf")
+        instrumentation.runOnMainSync {
+            viewModel.importPdfs(listOf(Uri.fromFile(source), Uri.fromFile(source)))
+        }
+        val (_, second, third) = awaitState { !it.loading && it.catalog.scores.size == 3 }.catalog.scores
+        openSetlist(listOf(score.id, second.id, third.id))
+        instrumentation.runOnMainSync { viewModel.deleteScore(second.id) }
+        awaitState { !it.loading && it.catalog.scores.size == 2 }
+        instrumentation.runOnMainSync {
+            viewModel.nextPage(ReaderLayout.SINGLE)
+            viewModel.nextPage(ReaderLayout.SINGLE)
+        }
+        assertEquals(third.id, awaitState { it.reader?.scoreIndex == 1 }.reader?.score?.id)
+    }
+
+    @Test
+    fun deletionThatFinishesWhileAScoreOpensDoesNotBlockPageTurns() = runBlocking {
+        val source = File(root, "source.pdf")
+        instrumentation.runOnMainSync {
+            viewModel.importPdfs(listOf(Uri.fromFile(source), Uri.fromFile(source)))
+        }
+        val (_, second, third) = awaitState { !it.loading && it.catalog.scores.size == 3 }.catalog.scores
+        val mutex = SheetSetViewModel::class.java.getDeclaredField("annotationSaveMutex")
+            .apply { isAccessible = true }.get(viewModel) as Mutex
+        mutex.lock()
+        try {
+            instrumentation.runOnMainSync {
+                viewModel.deleteScore(second.id)
+                viewModel.openScore(score, listOf(second.id, score.id, second.id, third.id))
+            }
+            awaitState { it.catalog.scores.size == 2 }
+        } finally {
+            mutex.unlock()
+        }
+        val opened = requireNotNull(awaitState { it.reader != null }.reader)
+        assertEquals(listOf(score.id, third.id), opened.scoreIds)
+        assertEquals(0, opened.scoreIndex)
+        instrumentation.runOnMainSync {
+            viewModel.nextPage(ReaderLayout.SINGLE)
+            viewModel.nextPage(ReaderLayout.SINGLE)
+        }
+        assertEquals(third.id, awaitState { it.reader?.scoreIndex == 1 }.reader?.score?.id)
     }
 
     @Test
@@ -255,65 +309,6 @@ class ViewModelPersistenceTest {
         assertEquals(2, committed.scores.size)
         assertEquals(committed, failed.catalog)
         assertTrue(committed.scores.all { repository.pdfFile(it).isFile })
-    }
-
-    @Test
-    fun repeatedScoreTransitionPreservesStrokeSavedAfterLoadingAnnotations() = runBlocking {
-        instrumentation.runOnMainSync { viewModel.createSetlist("Repeated score") }
-        val setlistId = awaitState { !it.loading && it.catalog.setlists.size == 1 }.catalog.setlists.single().id
-        instrumentation.runOnMainSync { viewModel.addScores(setlistId, listOf(score.id, score.id)) }
-        awaitState { !it.loading && it.catalog.setlists.single().scoreIds.size == 2 }
-        instrumentation.runOnMainSync { viewModel.openSetlistScore(setlistId, 0) }
-        awaitState { it.reader != null && !it.loading }
-        instrumentation.runOnMainSync { viewModel.jumpToPage(1) }
-        val mutationMutex = SheetSetViewModel::class.java.getDeclaredField("libraryMutationMutex")
-            .apply { isAccessible = true }.get(viewModel) as Mutex
-        mutationMutex.lock()
-        mutationMutex.unlock()
-
-        val mutexField = LibraryRepository::class.java.getDeclaredField("mutex").apply { isAccessible = true }
-        val mutex = repositoryMutex()
-        val lockCalls = AtomicInteger()
-        val annotationsLoaded = CompletableDeferred<Unit>()
-        val continueOpening = CompletableDeferred<Unit>()
-        val saves = SheetSetViewModel::class.java.getDeclaredField("annotationSaves")
-            .apply { isAccessible = true }.get(viewModel) as AnnotationSaveCoordinator
-        mutexField.set(repository, object : Mutex by mutex {
-            override suspend fun lock(owner: Any?) {
-                // Pause the position write after the first lock loaded the annotation snapshot.
-                if (lockCalls.incrementAndGet() == 2) {
-                    annotationsLoaded.complete(Unit)
-                    continueOpening.await()
-                }
-                mutex.lock(owner)
-            }
-        })
-        try {
-            instrumentation.runOnMainSync { viewModel.nextPage(ReaderLayout.SINGLE) }
-            withTimeout(5_000) { annotationsLoaded.await() }
-            val previousReader = requireNotNull(viewModel.state.value.reader)
-            assertEquals(1, previousReader.pageIndex)
-            val edited = previousReader.annotations.withPage(1, listOf(ink("last-page-during-open")))
-            instrumentation.runOnMainSync { viewModel.saveAnnotations(score.id, 1, edited) }
-            withTimeout(5_000) { saves.awaitLatest() }
-            assertNull(saves.pendingAnnotations(score.id))
-            assertEquals(edited, repository.loadAnnotations(score.id))
-
-            continueOpening.complete(Unit)
-            withTimeout(5_000) { readerOpenJob().join() }
-            val opened = requireNotNull(viewModel.state.value.reader)
-            assertEquals(1, opened.scoreIndex)
-            assertEquals(0, opened.pageIndex)
-            val nextEdit = opened.annotations.withPage(0, opened.annotations.pages.getValue(0) + ink("first-page-after-open"))
-            instrumentation.runOnMainSync { viewModel.saveAnnotations(score.id, 0, nextEdit) }
-            withTimeout(5_000) { saves.awaitLatest() }
-            val persisted = repository.loadAnnotations(score.id)
-            assertEquals(listOf("last-page-during-open"), persisted.pages.getValue(1).map { it.id })
-            assertEquals(listOf("original", "first-page-after-open"), persisted.pages.getValue(0).map { it.id })
-        } finally {
-            continueOpening.complete(Unit)
-            mutexField.set(repository, mutex)
-        }
     }
 
     @Test
@@ -425,6 +420,27 @@ class ViewModelPersistenceTest {
 
     private suspend fun awaitState(predicate: (LibraryUiState) -> Boolean): LibraryUiState =
         withTimeout(5_000) { viewModel.state.first(predicate) }
+
+    private suspend fun openSetlist(scoreIds: List<String>) {
+        instrumentation.runOnMainSync { viewModel.createSetlist("Set") }
+        val setlistId = awaitState { !it.loading && it.catalog.setlists.size == 1 }.catalog.setlists.single().id
+        instrumentation.runOnMainSync { viewModel.addScores(setlistId, scoreIds) }
+        awaitState { !it.loading && it.catalog.setlists.single().scoreIds.size == scoreIds.size }
+        instrumentation.runOnMainSync { viewModel.openSetlistScore(setlistId, 0) }
+        awaitState { it.reader != null && !it.loading }
+    }
+
+    // The mutex serves waiters in order, so everything queued before this call has finished.
+    private suspend fun awaitQueuedSaves() {
+        withTimeout(5_000) { mutationMutex().lock() }
+        mutationMutex().unlock()
+    }
+
+    private fun mutationMutex(): Mutex = SheetSetViewModel::class.java.getDeclaredField("libraryMutationMutex")
+        .apply { isAccessible = true }.get(viewModel) as Mutex
+
+    private fun annotationSaves() = SheetSetViewModel::class.java.getDeclaredField("annotationSaves")
+        .apply { isAccessible = true }.get(viewModel) as AnnotationSaveCoordinator
 
     private fun readerOpenJob(): Job = SheetSetViewModel::class.java.getDeclaredField("readerOpenJob")
         .apply { isAccessible = true }.get(viewModel) as Job

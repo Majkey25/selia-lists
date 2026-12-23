@@ -244,7 +244,9 @@ private fun SheetSetContent(
                         if (destination != AppDestination.PDF) librarySearching = false
                     }
                 }
-                if (selectedTab == 0) {
+                if (!state.ready) {
+                    Box(Modifier.weight(1f).fillMaxHeight())
+                } else if (selectedTab == 0) {
                     Box(
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         contentAlignment = Alignment.TopCenter,

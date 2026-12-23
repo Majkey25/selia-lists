@@ -1,12 +1,69 @@
 package cz.teply.sheetset.ui
 
 import android.view.KeyEvent
+import cz.teply.sheetset.LoadedScore
+import cz.teply.sheetset.ReaderUiState
+import cz.teply.sheetset.data.Score
+import cz.teply.sheetset.pdf.DocumentAnnotations
+import cz.teply.sheetset.pdf.PdfPageTarget
 import cz.teply.sheetset.settings.ReaderLayout
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ReaderNavigationTest {
+    @Test
+    fun `adjacent pages match the turn in every layout`() {
+        val counts = listOf(3, 1, 5, 2)
+        for (layout in ReaderLayout.entries) {
+            for ((scoreIndex, count) in counts.withIndex()) {
+                val pages = if (layout == ReaderLayout.TWO_PAGE) (0 until count step 2) else (0 until count)
+                for (pageIndex in pages) {
+                    val reader = reader(counts, scoreIndex, pageIndex)
+                    // The last half turns to another page. The first half of a page follows the previous page.
+                    val next = nextPosition(ReaderPosition(scoreIndex, pageIndex, layout.lastPart()), counts, layout)
+                    val previous = previousPosition(ReaderPosition(scoreIndex, pageIndex), counts, layout)
+                    val sides = if (layout == ReaderLayout.TWO_PAGE) listOf(0, 1) else listOf(0)
+                    for (side in sides) {
+                        val adjacent = adjacentPages(reader, layout, side)
+                        val context = "$layout score=$scoreIndex page=$pageIndex side=$side"
+                        assertEquals(context, next?.target(counts, side), adjacent.next)
+                        assertEquals(context, previous?.target(counts, side), adjacent.previous)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `unloaded and repeated neighbors are resolved without storage`() {
+        val reader = reader(listOf(1, 1), scoreIndex = 0, pageIndex = 0)
+        assertNull(adjacentPages(reader.copy(nearby = emptyMap()), ReaderLayout.SINGLE).next)
+
+        val repeated = reader.copy(scoreIds = listOf("score-0", "score-0"), nearby = emptyMap())
+        assertEquals(PdfPageTarget(reader.file, 0), adjacentPages(repeated, ReaderLayout.SINGLE).next)
+    }
+
+    private fun ReaderLayout.lastPart() = if (this == ReaderLayout.HALF) 1 else 0
+
+    private fun ReaderPosition.target(counts: List<Int>, side: Int): PdfPageTarget? =
+        PdfPageTarget(File("score-$scoreIndex.pdf"), pageIndex + side).takeIf { it.pageIndex < counts[scoreIndex] }
+
+    private fun reader(counts: List<Int>, scoreIndex: Int, pageIndex: Int): ReaderUiState {
+        val scores = counts.mapIndexed { index, count -> Score("score-$index", "Score", "score-$index.pdf", count, 0) }
+        val loaded = scores.associate { it.id to LoadedScore(File(it.fileName), it.pageCount, DocumentAnnotations()) }
+        return ReaderUiState(
+            score = scores[scoreIndex],
+            file = File(scores[scoreIndex].fileName),
+            scoreIds = scores.map(Score::id),
+            scoreIndex = scoreIndex,
+            pageIndex = pageIndex,
+            annotations = DocumentAnnotations(),
+            nearby = loaded - scores[scoreIndex].id,
+        )
+    }
+
     @Test
     fun `single pages cross score boundaries`() {
         val counts = listOf(2, 3)

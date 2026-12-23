@@ -35,6 +35,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         AppLanguages.initialize(this)
         enableEdgeToEdge()
+        val actions = appActions()
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
             val view = LocalView.current
@@ -55,40 +56,7 @@ class MainActivity : AppCompatActivity() {
                 BoxWithConstraints {
                     SheetSetApp(
                         state = state,
-                        actions = SheetSetActions(
-                            importPdfs = viewModel::importPdfs,
-                            createSetlist = viewModel::createSetlist,
-                            openScore = viewModel::openScore,
-                            openScoreAt = viewModel::openScoreAt,
-                            openSetlistScore = viewModel::openSetlistScore,
-                            closeReader = viewModel::closeReader,
-                            previousPage = viewModel::previousPage,
-                            nextPage = viewModel::nextPage,
-                            jumpToPage = viewModel::jumpToPage,
-                            addBookmark = viewModel::addBookmark,
-                            renameBookmark = viewModel::renameBookmark,
-                            deleteBookmark = viewModel::deleteBookmark,
-                            saveAnnotations = viewModel::saveAnnotations,
-                            exportPdf = viewModel::exportPdf,
-                            renameScore = viewModel::renameScore,
-                            deleteScore = viewModel::deleteScore,
-                            renameSetlist = viewModel::renameSetlist,
-                            deleteSetlist = viewModel::deleteSetlist,
-                            updateScoreLabels = viewModel::updateScoreLabels,
-                            updateSetlistLabels = viewModel::updateSetlistLabels,
-                            addScores = viewModel::addScores,
-                            removeScore = viewModel::removeScore,
-                            reorderScores = viewModel::reorderScores,
-                            updateSettings = viewModel::updateSettings,
-                            selectLanguage = { languageTag ->
-                                AppLanguages.select(this@MainActivity, languageTag)
-                            },
-                            createBackup = viewModel::createBackup,
-                            shareBackup = {
-                                viewModel.createSharedBackup(::openBackupShareSheet)
-                            },
-                            restoreBackup = viewModel::restoreBackup,
-                        ),
+                        actions = actions,
                         windowLayout = WindowLayout.fromWidth(maxWidth),
                     )
                 }
@@ -116,6 +84,41 @@ class MainActivity : AppCompatActivity() {
         }
         handleIncomingPdfIntent(intent)
     }
+
+    private fun appActions() = SheetSetActions(
+        importPdfs = viewModel::importPdfs,
+        createSetlist = viewModel::createSetlist,
+        openScore = viewModel::openScore,
+        openScoreAt = viewModel::openScoreAt,
+        openSetlistScore = viewModel::openSetlistScore,
+        closeReader = viewModel::closeReader,
+        previousPage = viewModel::previousPage,
+        nextPage = viewModel::nextPage,
+        jumpToPage = viewModel::jumpToPage,
+        addBookmark = viewModel::addBookmark,
+        renameBookmark = viewModel::renameBookmark,
+        deleteBookmark = viewModel::deleteBookmark,
+        saveAnnotations = viewModel::saveAnnotations,
+        exportPdf = viewModel::exportPdf,
+        renameScore = viewModel::renameScore,
+        deleteScore = viewModel::deleteScore,
+        renameSetlist = viewModel::renameSetlist,
+        deleteSetlist = viewModel::deleteSetlist,
+        updateScoreLabels = viewModel::updateScoreLabels,
+        updateSetlistLabels = viewModel::updateSetlistLabels,
+        addScores = viewModel::addScores,
+        removeScore = viewModel::removeScore,
+        reorderScores = viewModel::reorderScores,
+        updateSettings = viewModel::updateSettings,
+        selectLanguage = { languageTag ->
+            AppLanguages.select(this@MainActivity, languageTag)
+        },
+        createBackup = viewModel::createBackup,
+        shareBackup = {
+            viewModel.createSharedBackup(::openBackupShareSheet)
+        },
+        restoreBackup = viewModel::restoreBackup,
+    )
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

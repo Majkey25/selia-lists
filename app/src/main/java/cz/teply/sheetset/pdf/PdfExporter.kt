@@ -60,6 +60,8 @@ object PdfExporter {
             PdfRenderer(descriptor).use { renderer ->
                 if (renderer.pageCount > MAX_EXPORT_PAGES) throw PdfExportLimitException()
                 val runtime = Runtime.getRuntime()
+                // Garbage still counts as used memory and would reject a PDF that fits.
+                runtime.gc()
                 val budget = PdfExportBudget(runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory()))
                 repeat(renderer.pageCount) { index ->
                     context.ensureActive()

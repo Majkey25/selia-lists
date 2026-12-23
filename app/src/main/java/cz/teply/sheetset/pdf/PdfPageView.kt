@@ -1,24 +1,25 @@
 package cz.teply.sheetset.pdf
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.os.Handler
-import android.os.Looper
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.ViewConfiguration
+import android.view.animation.DecelerateInterpolator
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.withTranslation
 import cz.teply.sheetset.R
 import cz.teply.sheetset.settings.AnnotationTextSize
 import cz.teply.sheetset.settings.DEFAULT_PDF_ZOOM_PERCENT
 import cz.teply.sheetset.settings.PageFit
 import java.io.File
 import java.util.UUID
-import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -43,7 +44,20 @@ enum class ReaderTool {
     ERASER,
 }
 
-class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
+/** A page next to the shown one, with the annotations drawn on it. */
+internal data class PdfPageTarget(val file: File, val pageIndex: Int, val annotations: List<PageAnnotation> = emptyList())
+
+/** Without a [sharedLoader] the view prepares pages for itself and releases them when it is detached. */
+internal class PdfPageView(
+    context: Context,
+    private val sharedLoader: PdfPageLoader? = null,
+) : View(context), PdfPageLoader.Client {
+    private class NearbyPage(val source: PdfSource, val target: PdfPageTarget) {
+        fun isPage(file: File, index: Int) = source.file === file && target.pageIndex == index
+    }
+
+    private class PageDetail(val request: PdfDetailRequest, val bitmap: Bitmap)
+
     private data class TextGesture(
         val original: PlainTextAnnotation,
         val stored: PlainTextAnnotation,
@@ -57,17 +71,7 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
         val fingersActive: Boolean = true,
     )
 
-    private var executor = Executors.newSingleThreadExecutor()
-    private var renderer = PdfPageRenderer()
-    // A spread has two views, each advancing two pages. Keep only the adjacent turns.
-    private val pageStep = if (twoPage) 2 else 1
-    private val neighborBytes = minOf(8L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 24)
-    private val neighbors = mutableMapOf<Int, Neighbor>()
-    private class Neighbor(var page: RenderedPdfPage? = null) {
-        @Volatile var discarded = false
-        var requestedAt: Int? = null
-    }
-    private val mainHandler = Handler(Looper.getMainLooper())
+    val loader = sharedLoader ?: PdfPageLoader(context)
     private val pagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val handleStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -75,9 +79,11 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
         style = Paint.Style.STROKE
         strokeWidth = 2f
     }
+    private val placeholderPaint = Paint().apply { color = Color.WHITE }
     private val symbolTypeface = requireNotNull(
         ResourcesCompat.getFont(context, R.font.noto_music_regular),
     )
+    private val annotationPictures = AnnotationPictures(symbolTypeface)
     private var requestedZoom = DEFAULT_PDF_ZOOM_PERCENT / 100f
     private var viewport = PdfViewport(zoom = requestedZoom, panX = 0f, panY = 0f)
     private val scaleDetector = ScaleGestureDetector(
@@ -100,18 +106,44 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
             override fun onScaleEnd(detector: ScaleGestureDetector) {
                 if (textGesture != null) return
                 publishZoom()
-                renderPageIfNeeded()
+                refreshDetail()
             }
         },
     )
 
-    private var source: File? = null
+    private var source: PdfSource? = null
     private var pageIndex = -1
-    private var bitmap: Bitmap? = null
-    private var pageWidth = 0
-    private var pageHeight = 0
-    @Volatile
-    private var generation = 0
+    override var shownPage: RenderedPdfPage? = null
+        private set
+    override var wantedPage: PdfPageRequest? = null
+        private set
+    override var wantedDetail: PdfDetailRequest? = null
+        private set
+    override val nearbyPages: List<PdfPageRequest>
+        get() = if (resizing) emptyList() else (listOfNotNull(next, previous) + besides).mapNotNull(::nearbyRequest)
+    private val bitmap: Bitmap? get() = shownPage?.bitmap
+    private var detail: PageDetail? = null
+    val detailBitmap: Bitmap? get() = detail?.bitmap
+    private var previous: NearbyPage? = null
+    private var next: NearbyPage? = null
+    // Pages for the other half of a spread that has no view yet.
+    private var besides = emptyList<NearbyPage>()
+    private var placeholder: PdfPageRasterSize? = null
+    private var rasterZoom = 1f
+    private var resizing = false
+    private val finishResizing = Runnable {
+        resizing = false
+        loader.update()
+    }
+    private val pageGap = PAGE_GAP_DP * resources.displayMetrics.density
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    // How far the shown page is dragged or still has to travel. The neighbor fills the other side.
+    private var slide = 0f
+    private var sliding = false
+    // The page sliding out keeps the height it was scrolled to.
+    private var outgoingScroll = 0f
+    private var slideAnimator: ValueAnimator? = null
+    private val settleSlide = Runnable(::animateSlideHome)
     private var halfPagePart = 0
     private var halfPageMode = false
     private var downX = 0f
@@ -148,7 +180,7 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
             if (field == value) return
             field = value
             cancelPointerGesture()
-            if (value == ReaderTool.VIEW) prepareNeighbors() else clearNeighbors()
+            stopSlide()
         }
     var editorSettings = AnnotationEditorSettings.defaults()
     var activeDrawingPreset = editorSettings.presets.first()
@@ -187,11 +219,15 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
             if (field == value) return
             field = value
             if (value == PageFit.WIDTH) applyHalfPagePart() else clampPan()
-            renderPageIfNeeded()
+            loadPage()
+            refreshDetail()
             invalidate()
         }
     var pageTurnTaps = true
     var pageTurnSwipes = true
+
+    /** Lets a swipe drag the page. Off when a turn does not replace this whole view. */
+    var pageFollowsSwipe = true
     var annotations: List<PageAnnotation> = emptyList()
         set(value) {
             textGesture?.let { gesture ->
@@ -237,52 +273,51 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
     }
 
     internal fun measurePlainText(text: String, anchor: NormalizedPoint, fontSize: Float): NormalizedRect? =
-        if (pageWidth > 0 && pageHeight > 0) {
-            AnnotationRenderer.plainTextBounds(text, anchor, fontSize, pageWidth.toFloat(), pageHeight.toFloat())
-        } else {
-            null
+        shownPage?.let { page ->
+            AnnotationRenderer.plainTextBounds(
+                text, anchor, fontSize, page.pageWidth.toFloat(), page.pageHeight.toFloat(),
+            )
         }
 
-    fun showPage(file: File, index: Int, zoom: Float = requestedZoom) {
-        if (source === file && pageIndex == index) {
-            if (requestedZoom != zoom) {
-                requestedZoom = zoom
-                resetViewport(zoom)
-                if (pageFit == PageFit.WIDTH) applyHalfPagePart()
-                renderPageIfNeeded()
-                invalidate()
-            }
-            return
+    fun showPage(
+        file: File,
+        index: Int,
+        zoom: Float = requestedZoom,
+        previous: PdfPageTarget? = null,
+        next: PdfPageTarget? = null,
+        besides: List<PdfPageTarget> = emptyList(),
+    ) {
+        loader.add(this)
+        val turned = source?.file !== file || pageIndex != index
+        if (turned) {
+            cancelPointerGesture()
+            continueSlideInto(file, index)
+            source = sourceOf(file)
+            pageIndex = index
+            placeholder = loader.paperSize
+            shownPage = null
+            clearDetail()
         }
-        generation++
-        cancelPointerGesture()
-        // A reader session holds the same immutable score file. A reopen, even at the
-        // same path, must go through the renderer's document checks.
-        val turning = source === file && tool == ReaderTool.VIEW && abs(index - pageIndex) == pageStep
-        val incoming = if (turning) neighbors.remove(index) else null
-        val prepared = incoming?.page
-        clearNeighbors()
-        bitmap?.let { previous ->
-            if (turning && previous.allocationByteCount <= neighborBytes) {
-                neighbors[pageIndex] = Neighbor(RenderedPdfPage(previous, pageWidth, pageHeight))
-            } else {
-                previous.recycle()
-            }
-        }
-        bitmap = null
-        if (prepared == null) onPageBoundsChanged(null)
-        pageWidth = 0
-        pageHeight = 0
-        requestedZoom = zoom
-        resetViewport(zoom)
-        source = file
-        pageIndex = index
-        when {
-            prepared != null -> displayPage(prepared)
-            incoming != null -> incoming.requestedAt = generation
-            else -> renderPage()
+        this.previous = previous?.let { NearbyPage(sourceOf(it.file), it) }
+        this.next = next?.let { NearbyPage(sourceOf(it.file), it) }
+        this.besides = besides.map { NearbyPage(sourceOf(it.file), it) }
+        if (turned || requestedZoom != zoom) {
+            requestedZoom = zoom
+            rasterZoom = pageRasterZoom(zoom)
+            resetViewport(zoom)
+            if (!turned && pageFit == PageFit.WIDTH) applyHalfPagePart()
+            loadPage()
+            if (shownPage == null) onPageBoundsChanged(null) else refreshDetail()
+            invalidate()
+        } else {
+            loader.update()
         }
     }
+
+    // One reader session holds the same immutable file, so its size and date are read once.
+    private fun sourceOf(file: File): PdfSource =
+        (listOf(source, previous?.source, next?.source) + besides.map { it.source })
+            .firstOrNull { it?.file === file } ?: PdfSource(file)
 
     private fun resetViewport(zoom: Float) {
         viewport = PdfViewport(zoom = zoom, panX = 0f, panY = 0f)
@@ -323,12 +358,18 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
         if (width == oldWidth && height == oldHeight) return
-        clearNeighbors()
         if (textGesture != null) cancelPointerGesture()
-        if (bitmap == null) renderPage()
-        else if (halfPageMode && pageFit == PageFit.WIDTH) applyHalfPagePart()
-        else clampPan()
-        if (bitmap != null) renderPageIfNeeded()
+        stopSlide()
+        clearDetail()
+        if (oldWidth > 0 && oldHeight > 0) {
+            // A keyboard or a rotation can pass through many sizes. Prepare neighbors for the last one.
+            resizing = true
+            removeCallbacks(finishResizing)
+            postDelayed(finishResizing, RESIZE_SETTLE_MS)
+        }
+        if (halfPageMode && pageFit == PageFit.WIDTH) applyHalfPagePart() else clampPan()
+        loadPage()
+        refreshDetail()
         onPageBoundsChanged(displayedPageBounds())
         invalidate()
     }
@@ -336,9 +377,45 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         canvas.drawColor(Color.rgb(18, 18, 18))
-        val page = bitmap ?: return
+        if (slide == 0f) {
+            drawPage(canvas)
+            return
+        }
+        val stride = width + pageGap
+        canvas.withTranslation(x = slide) { drawPage(this) }
+        val neighbor = slideTarget()
+        if (neighbor != null) {
+            canvas.withTranslation(x = if (slide < 0f) slide + stride else slide - stride) {
+                drawNearbyPage(this, neighbor)
+            }
+        }
+    }
+
+    private fun drawPage(canvas: Canvas) {
+        val page = bitmap
+        if (page == null) {
+            placeholder?.let { canvas.drawRect(restingBounds(it.width, it.height), placeholderPaint) }
+            return
+        }
         val bounds = pageBounds(page)
         canvas.drawBitmap(page, null, bounds, pagePaint)
+        detail?.let { canvas.drawBitmap(it.bitmap, null, it.request.boundsOn(bounds), pagePaint) }
+        if (selectedAnnotationIds.isEmpty() && gesturePreview.isEmpty() && erasedIds.isEmpty()) {
+            annotationPictures.draw(canvas, annotations, bounds)
+        } else {
+            drawEditedAnnotations(canvas, bounds)
+        }
+        previewAnnotation()?.let { preview ->
+            AnnotationRenderer.draw(
+                canvas = canvas,
+                annotation = preview,
+                page = bounds,
+                symbolTypeface = symbolTypeface,
+            )
+        }
+    }
+
+    private fun drawEditedAnnotations(canvas: Canvas, bounds: RectF) {
         annotations.forEach { stored ->
             if (stored.id in erasedIds) return@forEach
             val annotation = gesturePreview[stored.id] ?: stored
@@ -357,13 +434,19 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
                 drawRotationHandle(canvas, annotation, bounds)
             }
         }
-        previewAnnotation()?.let { preview ->
-            AnnotationRenderer.draw(
-                canvas = canvas,
-                annotation = preview,
-                page = bounds,
-                symbolTypeface = symbolTypeface,
-            )
+    }
+
+    private fun drawNearbyPage(canvas: Canvas, nearby: NearbyPage) {
+        val page = nearbyRequest(nearby)?.let(loader::cached)
+            ?: loader.cachedAtAnySize(nearby.source, nearby.target.pageIndex)
+        val size = page?.let { PdfPageRasterSize(it.bitmap.width, it.bitmap.height) }
+            ?: bitmap?.let { PdfPageRasterSize(it.width, it.height) } ?: placeholder ?: return
+        val bounds = restingBounds(size.width, size.height).apply { offset(0f, outgoingScroll) }
+        if (page == null) {
+            canvas.drawRect(bounds, placeholderPaint)
+        } else {
+            canvas.drawBitmap(page.bitmap, null, bounds, pagePaint)
+            annotationPictures.draw(canvas, nearby.target.annotations, bounds)
         }
     }
 
@@ -387,6 +470,8 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
         val handled = when {
             event.actionMasked == MotionEvent.ACTION_CANCEL -> {
                 cancelPointerGesture()
+                if (slide != 0f) animateSlideHome()
+                refreshDetail()
                 true
             }
             shouldStylusTakeOver(event, ownerId) -> {
@@ -423,22 +508,21 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (executor.isShutdown) {
-            executor = Executors.newSingleThreadExecutor()
-            renderer = PdfPageRenderer()
-            renderPage()
-        }
+        loader.add(this)
+        loadPage()
+        refreshDetail()
     }
 
     override fun onDetachedFromWindow() {
         cancelPointerGesture()
-        generation++
-        val closingRenderer = renderer
-        executor.execute(closingRenderer::close)
-        executor.shutdown()
-        clearNeighbors()
-        bitmap?.recycle()
-        bitmap = null
+        stopSlide()
+        removeCallbacks(finishResizing)
+        resizing = false
+        clearDetail()
+        shownPage = null
+        wantedPage = null
+        loader.remove(this)
+        if (sharedLoader == null) loader.close()
         super.onDetachedFromWindow()
     }
 
@@ -525,6 +609,7 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
         val focus = fingerFocus(event)
         if (focus == null) {
             multiTouchActive = false
+            refreshDetail()
             return
         }
         val centroidX = focus.first
@@ -533,6 +618,7 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
             activeViewPointerId = null
             activeEditorPointerId = null
             resetGesture()
+            stopSlide()
             eyedropperActive = false
             multiTouchActive = true
         } else if (event.actionMasked == MotionEvent.ACTION_MOVE) {
@@ -549,6 +635,7 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
             invalidate()
         } else if (event.actionMasked == MotionEvent.ACTION_UP) {
             multiTouchActive = false
+            refreshDetail()
         }
         lastCentroidX = centroidX
         lastCentroidY = centroidY
@@ -634,6 +721,7 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
         multiTouchActive = false
         textGesture = null
         eyedropperActive = false
+        sliding = false
         resetGesture()
     }
 
@@ -709,11 +797,14 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
                 downPanX = viewport.panX
                 lastX = downX
                 lastY = downY
+                stopSlide()
             }
             MotionEvent.ACTION_MOVE -> {
                 val index = activeViewPointerId?.let(event::findPointerIndex) ?: -1
                 if (index < 0) {
                     activeViewPointerId = null
+                } else if (followSwipe(event.getX(index) - downX, event.getY(index) - downY)) {
+                    invalidate()
                 } else if (canPan()) {
                     val x = event.getX(index)
                     val y = event.getY(index)
@@ -724,6 +815,7 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
                     lastX = x
                     lastY = y
                     clampPan()
+                    refreshDetail()
                     invalidate()
                 }
             }
@@ -735,6 +827,8 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
                 activeViewPointerId = null
                 if (event.getPointerId(event.actionIndex) == ownerId) {
                     clicked = finishViewGesture(event.getX(event.actionIndex), event.getY(event.actionIndex))
+                } else if (slide != 0f) {
+                    animateSlideHome()
                 }
             }
         }
@@ -753,9 +847,16 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
                 if (dx < 0f) downPanX <= -limit + 1f else downPanX >= limit - 1f
             } == true)
         ) {
+            when {
+                slide == 0f -> Unit
+                slideTarget() == null -> animateSlideHome()
+                // The turned page arrives with the next composition. Hold the drag until it does.
+                else -> postDelayed(settleSlide, TURN_WAIT_MS)
+            }
             if (dx < 0f) onNextPage() else onPreviousPage()
             return false
         }
+        if (slide != 0f) animateSlideHome()
         if (hypot(dx, dy) > 24f) return false
         if (pageTurnTaps && x < width / 3f) {
             onPreviousPage()
@@ -774,6 +875,7 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
             resetViewport(DEFAULT_PDF_ZOOM_PERCENT / 100f)
             if (pageFit == PageFit.WIDTH) applyHalfPagePart()
             publishZoom()
+            refreshDetail()
             invalidate()
             return false
         }
@@ -792,7 +894,18 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
             }
             MotionEvent.ACTION_MOVE -> {
                 val index = editorPointerIndex(event) ?: return true
-                if (dragStart != null) normalizedPoint(event, index)?.let(::updateGesture)
+                if (dragStart != null) {
+                    if (tool == ReaderTool.PEN || tool == ReaderTool.HIGHLIGHTER) {
+                        // Fast strokes arrive in batches. Without them curves turn into polygons.
+                        repeat(event.historySize) { sample ->
+                            normalizedPoint(
+                                event.getHistoricalX(index, sample),
+                                event.getHistoricalY(index, sample),
+                            )?.let(::updateGesture)
+                        }
+                    }
+                    normalizedPoint(event, index)?.let(::updateGesture)
+                }
             }
             MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> {
                 if (event.getPointerId(event.actionIndex) == activeEditorPointerId) {
@@ -850,12 +963,15 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
             event.getToolType(index) == MotionEvent.TOOL_TYPE_FINGER &&
             activeStylusPointerIds.isNotEmpty()
 
-    private fun normalizedPoint(event: MotionEvent, index: Int): NormalizedPoint? {
+    private fun normalizedPoint(event: MotionEvent, index: Int): NormalizedPoint? =
+        normalizedPoint(event.getX(index), event.getY(index))
+
+    private fun normalizedPoint(x: Float, y: Float): NormalizedPoint? {
         val page = bitmap ?: return null
         val bounds = pageBounds(page)
         return normalizePoint(
-            event.getX(index),
-            event.getY(index),
+            x,
+            y,
             PageBounds(bounds.left, bounds.top, bounds.width(), bounds.height()),
         )
     }
@@ -1136,9 +1252,21 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
         )
     }
 
-    private fun baseScale(page: Bitmap): Float = when (pageFit) {
-        PageFit.PAGE -> min(width.toFloat() / page.width, height.toFloat() / page.height)
-        PageFit.WIDTH -> width.toFloat() / page.width
+    // Where a page rests after a turn: unzoomed, and from the top when it is taller than the view.
+    private fun restingBounds(pageWidth: Int, pageHeight: Int): RectF {
+        val fit = baseScale(pageWidth, pageHeight)
+        val drawWidth = pageWidth * fit
+        val drawHeight = pageHeight * fit
+        val left = (width - drawWidth) / 2f
+        val top = if (pageFit == PageFit.WIDTH) max(0f, height - drawHeight) / 2f else (height - drawHeight) / 2f
+        return RectF(left, top, left + drawWidth, top + drawHeight)
+    }
+
+    private fun baseScale(page: Bitmap): Float = baseScale(page.width, page.height)
+
+    private fun baseScale(pageWidth: Int, pageHeight: Int): Float = when (pageFit) {
+        PageFit.PAGE -> min(width.toFloat() / pageWidth, height.toFloat() / pageHeight)
+        PageFit.WIDTH -> width.toFloat() / pageWidth
     }
 
     private fun canPan(): Boolean {
@@ -1168,102 +1296,164 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
     private fun maxPanY(page: Bitmap): Float =
         max(0f, (page.height * baseScale(page) * viewport.zoom - height) / 2f)
 
-    private fun renderPageIfNeeded() {
-        val current = bitmap ?: return
-        if (width < 1 || height < 1) return
-        val requested = pdfPageRasterSize(pageWidth, pageHeight, width, height, pageFit, viewport.zoom)
-        if (requested.width > current.width || requested.height > current.height) renderPage()
-    }
+    private fun pageRequest(source: PdfSource, index: Int, zoom: Float): PdfPageRequest? =
+        if (width < 1 || height < 1) null else PdfPageRequest(source, index, width, height, pageFit, zoom)
 
-    private fun clearNeighbors() {
-        neighbors.values.forEach {
-            it.discarded = true
-            it.page?.bitmap?.recycle()
+    private fun nearbyRequest(nearby: NearbyPage): PdfPageRequest? =
+        pageRequest(nearby.source, nearby.target.pageIndex, pageRasterZoom(requestedZoom))
+
+    /** Shows the best prepared page and asks for another only when that one lacks pixels. */
+    private fun loadPage() {
+        val source = source ?: return
+        val request = pageRequest(source, pageIndex, rasterZoom)
+        wantedPage = null
+        if (request != null && !shows(request)) {
+            val ready = loader.cached(request)
+                ?: if (shownPage == null) loader.cachedAtAnySize(source, pageIndex) else null
+            if (ready != null) displayPage(ready)
+            if (!shows(request)) wantedPage = request
         }
-        neighbors.clear()
+        loader.update()
     }
 
-    private fun prepareNeighbors() {
-        if (bitmap == null || width < 1 || height < 1 || executor.isShutdown || tool != ReaderTool.VIEW) return
-        val pageRenderer = renderer
-        val targetWidth = width
-        val targetHeight = height
-        val fit = pageFit
-        val zoom = viewport.zoom
-        for (index in intArrayOf(pageIndex + pageStep, pageIndex - pageStep)) {
-            if (index < 0 || index in neighbors) continue
-            val neighbor = Neighbor()
-            neighbors[index] = neighbor
-            executor.execute {
-                if (neighbor.discarded) return@execute
-                val page = try {
-                    pageRenderer.renderOpenPage(index, targetWidth, targetHeight, fit, zoom, neighborBytes)
-                } catch (_: Exception) {
-                    // Report unreadable pages only when the reader actually turns to them.
-                    null
-                } catch (_: OutOfMemoryError) {
-                    null
-                }
-                val posted = mainHandler.post {
-                    // A turn can arrive while this request is queued or already rendering.
-                    when {
-                        neighbor.requestedAt == generation -> if (page != null) displayPage(page) else renderPage()
-                        neighbor.discarded || neighbor.requestedAt != null -> page?.bitmap?.recycle()
-                        page == null -> neighbors.remove(index)
-                        else -> neighbor.page = page
-                    }
-                }
-                if (!posted) page?.bitmap?.recycle()
-            }
-        }
-    }
+    private fun shows(request: PdfPageRequest): Boolean = shownPage?.covers(request, loader.maxPagePixels) == true
 
-    private fun displayPage(rendered: RenderedPdfPage) {
-        val firstRender = bitmap == null
-        bitmap?.recycle()
-        bitmap = rendered.bitmap
-        pageWidth = rendered.pageWidth
-        pageHeight = rendered.pageHeight
+    private fun displayPage(page: RenderedPdfPage) {
+        val firstRender = shownPage == null
+        shownPage = page
+        loader.paperSize = PdfPageRasterSize(page.pageWidth, page.pageHeight)
         if (firstRender && pageFit == PageFit.WIDTH) applyHalfPagePart() else clampPan()
         onPageBoundsChanged(displayedPageBounds())
         invalidate()
-        val current = generation
-        renderPageIfNeeded()
-        if (generation == current) prepareNeighbors()
     }
 
-    private fun renderPage() {
-        val file = source ?: return
-        if (width < 1 || height < 1 || executor.isShutdown) return
-        val requestedPage = pageIndex
-        val requestedWidth = width
-        val requestedHeight = height
-        val requestedFit = pageFit
-        val requestedZoom = viewport.zoom
-        val pageRenderer = renderer
-        val request = ++generation
-        executor.execute {
-            if (request != generation) return@execute
-            try {
-                val rendered = pageRenderer.render(
-                    file, requestedPage, requestedWidth, requestedHeight, requestedFit, requestedZoom,
-                )
-                if (request != generation) {
-                    rendered.bitmap.recycle()
-                    return@execute
-                }
-                val posted = mainHandler.post {
-                    if (request == generation) {
-                        displayPage(rendered)
-                    } else {
-                        rendered.bitmap.recycle()
-                    }
-                }
-                if (!posted) rendered.bitmap.recycle()
-            } catch (_: Exception) {
-                mainHandler.post { if (request == generation) onRenderError() }
-            }
+    override fun onPageLoaded(page: RenderedPdfPage?) {
+        wantedPage = null
+        if (page != null) {
+            displayPage(page)
+            refreshDetail()
+        } else {
+            placeholder = null
+            invalidate()
+            onRenderError()
         }
+    }
+
+    /** Asks for the visible part of a zoomed page at screen resolution, once the fingers stop scaling. */
+    private fun refreshDetail() {
+        val source = source ?: return
+        val page = bitmap ?: return
+        if (multiTouchActive || width < 1 || height < 1) return
+        val bounds = pageBounds(page)
+        if (bounds.width() <= page.width * MAX_PAGE_UPSCALE) {
+            clearDetail()
+            return
+        }
+        val pageWidth = bounds.width().roundToInt()
+        val pageHeight = bounds.height().roundToInt()
+        val left = (-bounds.left).toInt().coerceIn(0, pageWidth - 1)
+        val top = (-bounds.top).toInt().coerceIn(0, pageHeight - 1)
+        val request = PdfDetailRequest(
+            source, pageIndex, pageWidth, pageHeight, left, top,
+            width = min(width, pageWidth - left),
+            height = min(height, pageHeight - top),
+        )
+        if (request == wantedDetail) return
+        if (request == detail?.request) {
+            wantedDetail = null
+            return
+        }
+        wantedDetail = request
+        loader.update()
+    }
+
+    override fun onDetailLoaded(request: PdfDetailRequest, bitmap: Bitmap?) {
+        val current = request.source == source && request.index == pageIndex && shownPage != null
+        if (wantedDetail == request) wantedDetail = null else if (wantedDetail == null) {
+            // The view no longer needs any detail.
+            bitmap?.recycle()
+            return
+        }
+        if (bitmap == null) return
+        if (!current) {
+            bitmap.recycle()
+            return
+        }
+        detail?.bitmap?.recycle()
+        detail = PageDetail(request, bitmap)
+        invalidate()
+    }
+
+    private fun clearDetail() {
+        wantedDetail = null
+        detail?.bitmap?.recycle()
+        detail = null
+    }
+
+    private fun PdfDetailRequest.boundsOn(page: RectF): RectF {
+        val scaleX = page.width() / pageWidth
+        val scaleY = page.height() / pageHeight
+        return RectF(
+            page.left + left * scaleX,
+            page.top + top * scaleY,
+            page.left + (left + width) * scaleX,
+            page.top + (top + height) * scaleY,
+        )
+    }
+
+    private fun followSwipe(dx: Float, dy: Float): Boolean {
+        if (!sliding) {
+            sliding = pageTurnSwipes && pageFollowsSwipe && ValueAnimator.areAnimatorsEnabled() &&
+                viewport.zoom == 1f && bitmap?.let { maxPanX(it) <= 1f } == true &&
+                abs(dx) > touchSlop && abs(dx) > abs(dy)
+        }
+        if (sliding) {
+            slide = dx
+            if (slideTarget() == null) slide = dx * EDGE_RESISTANCE
+        }
+        return sliding
+    }
+
+    private fun slideTarget(): NearbyPage? = if (slide < 0f) next else previous
+
+    // A swiped page keeps moving from under the finger. Taps and pedals still turn at once.
+    private fun continueSlideInto(file: File, index: Int) {
+        val stride = width + pageGap
+        val target = when {
+            slide < 0f && next?.isPage(file, index) == true -> slide + stride
+            slide > 0f && previous?.isPage(file, index) == true -> slide - stride
+            else -> 0f
+        }
+        stopSlide()
+        if (target == 0f) return
+        slide = target
+        outgoingScroll = bitmap?.let { if (pageFit == PageFit.WIDTH) viewport.panY - maxPanY(it) else 0f } ?: 0f
+        animateSlideHome()
+    }
+
+    private fun animateSlideHome() {
+        removeCallbacks(settleSlide)
+        slideAnimator?.cancel()
+        slideAnimator = ValueAnimator.ofFloat(slide, 0f).apply {
+            duration = SLIDE_MS
+            interpolator = DecelerateInterpolator(1.5f)
+            addUpdateListener {
+                slide = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    private fun stopSlide() {
+        removeCallbacks(settleSlide)
+        slideAnimator?.cancel()
+        slideAnimator = null
+        sliding = false
+        outgoingScroll = 0f
+        if (slide == 0f) return
+        slide = 0f
+        invalidate()
     }
 
     private fun distance(first: NormalizedPoint, second: NormalizedPoint): Float = hypot(
@@ -1289,5 +1479,11 @@ class PdfPageView(context: Context, twoPage: Boolean = false) : View(context) {
 
     private companion object {
         val STYLUS_TOOL_TYPES = setOf(MotionEvent.TOOL_TYPE_STYLUS, MotionEvent.TOOL_TYPE_ERASER)
+        const val PAGE_GAP_DP = 12f
+        const val EDGE_RESISTANCE = 0.25f
+        const val SLIDE_MS = 180L
+        const val TURN_WAIT_MS = 120L
+        const val RESIZE_SETTLE_MS = 200L
+        const val MAX_PAGE_UPSCALE = 1.05f
     }
 }

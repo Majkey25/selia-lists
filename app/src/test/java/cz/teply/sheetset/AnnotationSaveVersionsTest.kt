@@ -94,6 +94,36 @@ class AnnotationSaveVersionsTest {
     }
 
     @Test
+    fun strokeFinishedAfterTurningAwayStaysOnTheScoreItBelongsTo() {
+        val shown = readerState("score-b", pageIndex = 0, pagePart = 0, annotations = DocumentAnnotations())
+        val left = LoadedScore(File("score-a.pdf"), 2, DocumentAnnotations(mapOf(1 to listOf(ink("kept")))))
+        val state = shown.copy(reader = requireNotNull(shown.reader).copy(nearby = mapOf("score-a" to left)))
+
+        val reader = requireNotNull(state.mergePageAnnotations("score-a", 0, listOf(ink("late"))).reader)
+
+        assertEquals(DocumentAnnotations(), reader.annotations)
+        assertEquals(listOf("late"), reader.nearby.getValue("score-a").annotations.pageIds(0))
+        assertEquals(listOf("kept"), reader.nearby.getValue("score-a").annotations.pageIds(1))
+    }
+
+    @Test
+    fun deletingAnEarlierScoreKeepsTheReaderOnItsScore() {
+        val score = { id: String -> Score(id, id, "$id.pdf", 1, 0) }
+        val loaded = LoadedScore(File("any.pdf"), 1, DocumentAnnotations())
+        val reader = ReaderUiState(
+            score = score("c"), file = File("c.pdf"), scoreIds = listOf("a", "b", "a", "c", "b"), scoreIndex = 3,
+            pageIndex = 0, annotations = DocumentAnnotations(), nearby = mapOf("a" to loaded, "b" to loaded),
+        )
+
+        val refreshed = requireNotNull(reader.refreshed(LibraryCatalog(listOf(score("b"), score("c")))))
+
+        assertEquals(listOf("b", "c", "b"), refreshed.scoreIds)
+        assertEquals(1, refreshed.scoreIndex)
+        assertEquals(setOf("b"), refreshed.nearby.keys)
+        assertNull(reader.refreshed(LibraryCatalog(listOf(score("a")))))
+    }
+
+    @Test
     fun independentScoresKeepIndependentLatestSnapshots() = runCoordinatorTest { scope ->
         val persisted = ConcurrentHashMap<String, DocumentAnnotations>()
         val coordinator = coordinator(scope) { scoreId, annotations ->

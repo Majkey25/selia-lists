@@ -58,6 +58,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -69,6 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LifecycleStartEffect
 import cz.teply.sheetset.R
 import cz.teply.sheetset.ReaderUiState
 import cz.teply.sheetset.pdf.AnnotationColor
@@ -82,6 +84,7 @@ import cz.teply.sheetset.pdf.MAX_TEXT_LENGTH
 import cz.teply.sheetset.pdf.MarkupAnnotation
 import cz.teply.sheetset.pdf.NormalizedPoint
 import cz.teply.sheetset.pdf.PageAnnotation
+import cz.teply.sheetset.pdf.PdfPageLoader
 import cz.teply.sheetset.pdf.PdfPageView
 import cz.teply.sheetset.pdf.PlainTextAnnotation
 import cz.teply.sheetset.pdf.ReaderTool
@@ -141,27 +144,15 @@ fun ReaderScreen(
     windowLayout: WindowLayout,
     actions: SheetSetActions,
 ) {
+    val context = LocalContext.current
+    val pageLoader = remember { PdfPageLoader(context) }
+    DisposableEffect(pageLoader) { onDispose(pageLoader::close) }
+    LifecycleStartEffect(pageLoader) {
+        pageLoader.preparesPages = true
+        onStopOrDispose { pageLoader.preparesPages = false }
+    }
     var controlsVisible by rememberSaveable { mutableStateOf(true) }
     var zoom by rememberSaveable { mutableFloatStateOf(settings.defaultZoomPercent / 100f) }
-    key(reader.score.id) {
-        ReaderScoreScreen(
-            reader, settings, windowLayout, actions,
-            controlsVisible, { controlsVisible = it }, zoom, { zoom = it },
-        )
-    }
-}
-
-@Composable
-private fun ReaderScoreScreen(
-    reader: ReaderUiState,
-    settings: AppSettings,
-    windowLayout: WindowLayout,
-    actions: SheetSetActions,
-    controlsVisible: Boolean,
-    onControlsVisible: (Boolean) -> Unit,
-    zoom: Float,
-    onZoomChange: (Float) -> Unit,
-) {
     val initialSelection = settings.editor.resolveVisibleSelection(
         settings.defaultTool.requestedReaderTool(),
     )
@@ -170,7 +161,7 @@ private fun ReaderScoreScreen(
     var tool by remember(reader.score.id) { mutableStateOf(ReaderTool.VIEW) }
     var lastEditorTool by remember(reader.score.id) { mutableStateOf(initialSelection.tool) }
     var editingToolbarHidden by rememberSaveable(reader.score.id) { mutableStateOf(false) }
-    var autoHideRequest by remember { mutableIntStateOf(0) }
+    var autoHideRequest by remember(reader.score.id) { mutableIntStateOf(0) }
     var selectedAnnotationIds by remember(reader.score.id, reader.pageIndex) {
         mutableStateOf(emptySet<String>())
     }
@@ -188,10 +179,10 @@ private fun ReaderScoreScreen(
     var editingTextId by key(reader.score.id, reader.pageIndex) {
         rememberSaveable { mutableStateOf<String?>(null) }
     }
-    var symbolPoint by remember { mutableStateOf<NormalizedPoint?>(null) }
-    var selectedSymbolId by remember { mutableStateOf("sharp") }
-    var colorPanelOpen by remember { mutableStateOf(false) }
-    var colorPreview by remember { mutableStateOf<Pair<AnnotationColor, Int>?>(null) }
+    var symbolPoint by remember(reader.score.id) { mutableStateOf<NormalizedPoint?>(null) }
+    var selectedSymbolId by remember(reader.score.id) { mutableStateOf("sharp") }
+    var colorPanelOpen by remember(reader.score.id) { mutableStateOf(false) }
+    var colorPreview by remember(reader.score.id) { mutableStateOf<Pair<AnnotationColor, Int>?>(null) }
     var pageView by remember { mutableStateOf<PdfPageView?>(null) }
     var pageBounds by remember { mutableStateOf<RectF?>(null) }
     var readerPanel by rememberSaveable(reader.score.id) { mutableStateOf<ReaderPanel?>(null) }
@@ -259,10 +250,10 @@ private fun ReaderScoreScreen(
     LaunchedEffect(reader.score.id) {
         if (plainTextDraft == null) readerFocusRequester.requestFocus()
     }
-    LaunchedEffect(autoHideRequest, settings.autoHideControls, sliderDragging, sliderPressed) {
+    LaunchedEffect(reader.score.id, autoHideRequest, settings.autoHideControls, sliderDragging, sliderPressed) {
         if (autoHideRequest > 0 && settings.autoHideControls && !sliderDragging && !sliderPressed) {
             delay(1_500)
-            if (tool == ReaderTool.VIEW && controlsVisible) onControlsVisible(false)
+            if (tool == ReaderTool.VIEW && controlsVisible) controlsVisible = false
         }
     }
 
@@ -417,7 +408,7 @@ private fun ReaderScoreScreen(
     val toggleControls: () -> Unit = {
         if (tool == ReaderTool.VIEW) {
             if (!controlsVisible && settings.autoHideControls) autoHideRequest++
-            onControlsVisible(!controlsVisible)
+            controlsVisible = !controlsVisible
         }
     }
 
@@ -445,16 +436,18 @@ private fun ReaderScoreScreen(
                 reader = reader,
                 settings = settings,
                 actions = actions,
+                pageLoader = pageLoader,
                 zoom = zoom,
-                onZoomChange = onZoomChange,
+                onZoomChange = { zoom = it },
                 onToggleControls = toggleControls,
             )
         } else {
+            val adjacent = remember(reader) { adjacentPages(reader, ReaderLayout.SINGLE) }
             AndroidView(
                 modifier = Modifier.fillMaxSize().testTag(PDF_PAGE_TEST_TAG).semantics {
                     contentDescription = pageDescription
                 },
-                factory = ::PdfPageView,
+                factory = { PdfPageView(it, pageLoader) },
                 update = { view ->
                 if (pageView !== view) pageView = view
                 view.contentDescription = pageDescription
@@ -480,6 +473,8 @@ private fun ReaderScoreScreen(
                 )
                 view.pageTurnTaps = settings.pageTurnTaps
                 view.pageTurnSwipes = settings.pageTurnSwipes
+                // A half-page turn can stay on the same page, so there is nothing to drag in.
+                view.pageFollowsSwipe = effectiveLayout == ReaderLayout.SINGLE
                 view.onPreviousPage = {
                     actions.previousPage(effectiveLayout)
                 }
@@ -487,7 +482,7 @@ private fun ReaderScoreScreen(
                     actions.nextPage(effectiveLayout)
                 }
                 view.onPageClick = toggleControls
-                view.onZoomChanged = onZoomChange
+                view.onZoomChanged = { zoom = it }
                 view.onSelectionChange = { selectedAnnotationIds = it }
                 view.onAddAnnotation = { addAnnotation(it) }
                 view.onUpdateAnnotations = { updateHistory { history.commit(it) } }
@@ -518,7 +513,7 @@ private fun ReaderScoreScreen(
                 view.onRenderError = {
                     Toast.makeText(view.context, actionFailed, Toast.LENGTH_SHORT).show()
                 }
-                view.showPage(reader.file, reader.pageIndex, zoom)
+                view.showPage(reader.file, reader.pageIndex, zoom, adjacent.previous, adjacent.next)
                 },
             )
         }
@@ -569,7 +564,7 @@ private fun ReaderScoreScreen(
                     } else {
                         AnnotationToolGroup.OBJECTS
                     }
-                    onControlsVisible(true)
+                    controlsVisible = true
                     editingToolbarHidden = false
                 }
             } else {
@@ -674,7 +669,7 @@ private fun ReaderScoreScreen(
                     onDone = {
                         selectedAnnotationIds = emptySet()
                         tool = ReaderTool.VIEW
-                        onControlsVisible(true)
+                        controlsVisible = true
                     },
                     onPrevious = {
                         selectedAnnotationIds = emptySet()
@@ -711,7 +706,7 @@ private fun ReaderScoreScreen(
             windowLayout = windowLayout,
             zoomPercent = (zoom * 100).roundToInt(),
             onResetZoom = {
-                onZoomChange(DEFAULT_PDF_ZOOM_PERCENT / 100f)
+                zoom = DEFAULT_PDF_ZOOM_PERCENT / 100f
                 actions.updateSettings(settings.copy(defaultZoomPercent = DEFAULT_PDF_ZOOM_PERCENT))
             },
             onSettings = actions.updateSettings,
@@ -806,6 +801,7 @@ private fun TwoPageReader(
     reader: ReaderUiState,
     settings: AppSettings,
     actions: SheetSetActions,
+    pageLoader: PdfPageLoader,
     zoom: Float,
     onZoomChange: (Float) -> Unit,
     onToggleControls: () -> Unit,
@@ -815,13 +811,19 @@ private fun TwoPageReader(
         ReaderPosition(reader.scoreIndex, reader.pageIndex, reader.pagePart),
         reader.score.pageCount,
     )
+    // A single last page has no right view, so its left view prepares the right half of both turns.
+    val besides = remember(reader, pages.size) {
+        if (pages.size > 1) emptyList() else adjacentPages(reader, ReaderLayout.TWO_PAGE, side = 1)
+            .let { listOfNotNull(it.next, it.previous) }
+    }
     Row(Modifier.fillMaxSize()) {
-        pages.forEach { pageIndex ->
+        pages.forEachIndexed { side, pageIndex ->
+            val adjacent = remember(reader, side) { adjacentPages(reader, ReaderLayout.TWO_PAGE, side) }
             val pageLabel = stringResource(R.string.bookmark_page, pageIndex + 1)
             AndroidView(
                 modifier = Modifier.weight(1f).fillMaxSize()
                     .semantics { contentDescription = pageLabel },
-                factory = { context -> PdfPageView(context, twoPage = true) },
+                factory = { PdfPageView(it, pageLoader) },
                 update = { view ->
                     view.tool = ReaderTool.VIEW
                     view.annotations = reader.annotations.pages[pageIndex].orEmpty()
@@ -830,6 +832,8 @@ private fun TwoPageReader(
                     view.setHalfPagePart(0)
                     view.pageTurnTaps = settings.pageTurnTaps
                     view.pageTurnSwipes = settings.pageTurnSwipes
+                    // Each half receives its own touches, so it could only drag half of the spread.
+                    view.pageFollowsSwipe = false
                     view.onPreviousPage = { actions.previousPage(ReaderLayout.TWO_PAGE) }
                     view.onNextPage = { actions.nextPage(ReaderLayout.TWO_PAGE) }
                     view.onPageClick = onToggleControls
@@ -837,7 +841,7 @@ private fun TwoPageReader(
                     view.onRenderError = {
                         Toast.makeText(view.context, actionFailed, Toast.LENGTH_SHORT).show()
                     }
-                    view.showPage(reader.file, pageIndex, zoom)
+                    view.showPage(reader.file, pageIndex, zoom, adjacent.previous, adjacent.next, besides)
                 },
             )
         }
