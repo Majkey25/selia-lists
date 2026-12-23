@@ -2,6 +2,8 @@ package cz.teply.sheetset.data
 
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import android.system.ErrnoException
+import android.system.Os
 import android.util.AtomicFile
 import cz.teply.sheetset.pdf.AnnotationJson
 import cz.teply.sheetset.pdf.DocumentAnnotations
@@ -25,7 +27,14 @@ import java.util.zip.ZipFile
 const val MAX_PDF_BYTES = 250L * 1024L * 1024L
 // Recovery and file mutations must be exclusive across repository instances.
 private val libraryFilesLock = Any()
+// The last catalog read or written, so page turns do not parse the whole library again.
+private var cachedCatalog: CachedCatalog? = null
 private val deletionFileNames = setOf("annotations.json.bak", "annotations.json.new", "annotations.json", "score.pdf")
+
+/** Identifies one version of a file. Every commit replaces the file, so its inode changes as well. */
+private data class FileStamp(val inode: Long, val size: Long, val modifiedSeconds: Long, val modifiedNanos: Long)
+
+private class CachedCatalog(val path: String, val stamp: FileStamp, val catalog: LibraryCatalog)
 
 class PdfImport(
     val displayName: String,
@@ -137,6 +146,18 @@ class LibraryRepository(private val root: File) {
     suspend fun saveReaderPosition(scoreId: String, page: Int, part: Int, viewedAt: Long): LibraryCatalog =
         updateCatalog { it.saveReaderPosition(scoreId, page, part, viewedAt) }
 
+    /** Saves the positions in one write and ignores scores that were deleted or replaced meanwhile. */
+    suspend fun saveReaderPositions(positions: List<ReaderPositionUpdate>) {
+        if (positions.isEmpty()) return
+        updateCatalog { catalog ->
+            val pageCounts = catalog.scores.associate { it.id to it.pageCount }
+            positions.filter { it.page < (pageCounts[it.scoreId] ?: 0) }
+                .fold(catalog) { current, position ->
+                    current.saveReaderPosition(position.scoreId, position.page, position.part, position.viewedAt)
+                }
+        }
+    }
+
     suspend fun renameSetlist(setlistId: String, name: String) {
         updateCatalog { it.renameSetlist(setlistId, name) }
     }
@@ -236,9 +257,7 @@ class LibraryRepository(private val root: File) {
             throw BackupException("Could not remove interrupted backup archive")
         }
         recoverLibraryBackup(root)
-        val catalog = openAtomicFile(catalogFile)?.bufferedReader(Charsets.UTF_8)?.use {
-            CatalogJson.decode(it.readText())
-        }
+        val catalog = readCatalog()
         val deletions = checkedLibraryFile(".deletions")
         if (deletions.exists()) {
             val pending = deletions.listFiles() ?: throw IOException("Could not read staged deletions")
@@ -290,8 +309,35 @@ class LibraryRepository(private val root: File) {
         return file
     }
 
+    private fun readCatalog(): LibraryCatalog? {
+        cachedCatalog?.let { if (it.path == catalogFile.path && it.stamp == catalogStamp()) return it.catalog }
+        cachedCatalog = null
+        val catalog = openAtomicFile(catalogFile)?.bufferedReader(Charsets.UTF_8)?.use {
+            CatalogJson.decode(it.readText())
+        }
+        if (catalog != null) remember(catalog)
+        return catalog
+    }
+
     private fun writeCatalog(catalog: LibraryCatalog) {
+        cachedCatalog = null
         writeAtomic(catalogFile, CatalogJson.encode(catalog))
+        remember(catalog)
+    }
+
+    private fun remember(catalog: LibraryCatalog) {
+        cachedCatalog = catalogStamp()?.let { CachedCatalog(catalogFile.path, it, catalog) }
+    }
+
+    /** Null while an interrupted write still needs recovery, which reading the file performs. */
+    private fun catalogStamp(): FileStamp? {
+        if (File("${catalogFile.path}.bak").exists() || File("${catalogFile.path}.new").exists()) return null
+        return try {
+            val stat = Os.stat(catalogFile.path)
+            FileStamp(stat.st_ino, stat.st_size, stat.st_mtim.tv_sec, stat.st_mtim.tv_nsec)
+        } catch (_: ErrnoException) {
+            null
+        }
     }
 
     private fun cleanupNewScoreFiles(files: List<File>, error: Exception) {

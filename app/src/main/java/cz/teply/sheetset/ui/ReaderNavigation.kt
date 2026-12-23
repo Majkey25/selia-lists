@@ -1,6 +1,11 @@
 package cz.teply.sheetset.ui
 
 import android.view.KeyEvent
+import cz.teply.sheetset.LoadedScore
+import cz.teply.sheetset.ReaderUiState
+import cz.teply.sheetset.loadedScore
+import cz.teply.sheetset.toLoadedScore
+import cz.teply.sheetset.pdf.PdfPageTarget
 import cz.teply.sheetset.settings.ReaderLayout
 
 enum class PageDirection { PREVIOUS, NEXT }
@@ -99,6 +104,34 @@ fun previousPosition(
             }
         }
     }
+}
+
+internal data class AdjacentPages(val previous: PdfPageTarget?, val next: PdfPageTarget?)
+
+/** The pages one turn away, across score boundaries. [side] picks the left or right page of a spread. */
+internal fun adjacentPages(reader: ReaderUiState, layout: ReaderLayout, side: Int = 0): AdjacentPages {
+    val step = if (layout == ReaderLayout.TWO_PAGE) 2 else 1
+    val start = reader.pageIndex - reader.pageIndex % step
+    val current = reader.toLoadedScore()
+    fun scoreAt(offset: Int): LoadedScore? =
+        reader.scoreIds.getOrNull(reader.scoreIndex + offset)?.let(reader::loadedScore)
+    fun LoadedScore.page(index: Int): PdfPageTarget? =
+        if (index < pageCount) PdfPageTarget(file, index, annotations.pages[index].orEmpty()) else null
+    return AdjacentPages(
+        previous = if (start >= step) {
+            current.page(start - step + side)
+        } else {
+            scoreAt(-1)?.let { score ->
+                val last = score.pageCount - 1
+                score.page(last - last % step + side)
+            }
+        },
+        next = if (start + step < current.pageCount) {
+            current.page(start + step + side)
+        } else {
+            scoreAt(1)?.page(side)
+        },
+    )
 }
 
 fun spreadPages(position: ReaderPosition, pageCount: Int): List<Int> {

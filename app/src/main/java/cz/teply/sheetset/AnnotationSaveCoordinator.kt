@@ -100,7 +100,11 @@ internal fun LibraryUiState.mergePageAnnotations(
     pageAnnotations: List<PageAnnotation>,
 ): LibraryUiState {
     val current = reader ?: return this
-    if (current.score.id != scoreId) return this
+    if (current.score.id != scoreId) {
+        val left = current.nearby[scoreId] ?: return this
+        val updated = left.copy(annotations = left.annotations.withPage(pageIndex, pageAnnotations))
+        return copy(reader = current.copy(nearby = current.nearby + (scoreId to updated)))
+    }
     return copy(
         reader = current.copy(
             annotations = current.annotations.withPage(pageIndex, pageAnnotations),

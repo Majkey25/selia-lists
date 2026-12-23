@@ -11,10 +11,13 @@ const val MAX_LABEL_LENGTH = 40
 const val MAX_SETLIST_ENTRIES = 10_000
 const val MAX_CATALOG_SETLIST_ENTRIES = 100_000L
 private const val MAX_SAFE_DOUBLE_INTEGER = 9_007_199_254_740_991.0
+private val ID_PATTERN = Regex("[A-Za-z0-9-]+")
+private val PDF_NAME_PATTERN = Regex("[A-Za-z0-9-]+\\.pdf")
 
 internal fun JSONObject.requiredLong(key: String): Long {
     val value = opt(key)
     require(value is Number) { "Invalid integer: $key" }
+    if (value is Int || value is Long) return value.toLong()
     // shortcut: Android JSON already rounds decimals; token-level validation needs a preserving parser.
     if (value is Double || value is Float) {
         require(value.toDouble() in -MAX_SAFE_DOUBLE_INTEGER..MAX_SAFE_DOUBLE_INTEGER) {
@@ -61,6 +64,13 @@ data class Score(
     val lastPageIndex: Int = 0,
     val lastPagePart: Int = 0,
     val lastViewedAtEpochMs: Long = 0,
+)
+
+data class ReaderPositionUpdate(
+    val scoreId: String,
+    val page: Int,
+    val part: Int,
+    val viewedAt: Long,
 )
 
 data class Setlist(
@@ -179,7 +189,7 @@ data class LibraryCatalog(
     fun addBookmark(scoreId: String, bookmark: Bookmark): LibraryCatalog {
         val score = scores.firstOrNull { it.id == scoreId }
             ?: throw IllegalArgumentException("Score does not exist")
-        require(bookmark.id.matches(Regex("[A-Za-z0-9-]+"))) { "Invalid bookmark ID" }
+        require(bookmark.id.matches(ID_PATTERN)) { "Invalid bookmark ID" }
         require(bookmark.pageIndex in 0 until score.pageCount) { "Bookmark page is invalid" }
         require(score.bookmarks.size < MAX_BOOKMARKS) { "Too many bookmarks" }
         require(score.bookmarks.none { it.id == bookmark.id }) { "Duplicate bookmark ID" }
@@ -350,9 +360,9 @@ object CatalogJson {
         val fileName = getString("fileName")
         val pageCount = requiredInt("pageCount")
         val importedAt = requiredLong("importedAtEpochMs")
-        require(id.matches(Regex("[A-Za-z0-9-]+"))) { "Invalid score ID" }
+        require(id.matches(ID_PATTERN)) { "Invalid score ID" }
         require(title.isNotBlank() && title.length <= MAX_TITLE_LENGTH) { "Invalid score title" }
-        require(fileName.matches(Regex("[A-Za-z0-9-]+\\.pdf"))) { "Invalid score file name" }
+        require(fileName.matches(PDF_NAME_PATTERN)) { "Invalid score file name" }
         require(pageCount > 0) { "Page count must be positive" }
         require(importedAt >= 0) { "Import time must not be negative" }
         val labels = if (version >= 2) getJSONArray("labels").toLabels("Invalid score labels") else emptyList()
@@ -408,7 +418,7 @@ object CatalogJson {
         val id = getString("id")
         val title = getString("title")
         val pageIndex = requiredInt("pageIndex")
-        require(id.matches(Regex("[A-Za-z0-9-]+"))) { "Invalid bookmark ID" }
+        require(id.matches(ID_PATTERN)) { "Invalid bookmark ID" }
         require(title.isNotBlank() && title.length <= MAX_TITLE_LENGTH) { "Invalid bookmark title" }
         require(pageIndex in 0 until pageCount) { "Invalid bookmark page" }
         return Bookmark(id, title, pageIndex)

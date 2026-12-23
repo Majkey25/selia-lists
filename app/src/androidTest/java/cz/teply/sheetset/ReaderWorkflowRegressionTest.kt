@@ -47,6 +47,7 @@ import cz.teply.sheetset.pdf.DocumentAnnotations
 import cz.teply.sheetset.pdf.MAX_TEXT_LENGTH
 import cz.teply.sheetset.pdf.NormalizedRect
 import cz.teply.sheetset.pdf.PdfPageView
+import cz.teply.sheetset.pdf.PdfSource
 import cz.teply.sheetset.pdf.PlainTextAnnotation
 import cz.teply.sheetset.pdf.ReaderTool
 import cz.teply.sheetset.pdf.TextBoxAnnotation
@@ -555,6 +556,36 @@ class ReaderWorkflowRegressionTest {
 
         composeRule.onNodeWithContentDescription("Previous").assertIsEnabled().performClick()
         composeRule.runOnIdle { assertEquals(ReaderLayout.TWO_PAGE, previousLayout) }
+    }
+
+    @Test
+    fun spreadAfterASinglePageHasBothPagesReady() {
+        val first = reader().let { it.copy(score = it.score.copy(pageCount = 1)) }
+        val second = secondReader(first).let { it.copy(score = it.score.copy(pageCount = 2)) }
+        try {
+            val reader = first.copy(
+                scoreIds = listOf(first.score.id, second.score.id),
+                nearby = mapOf(second.score.id to second.toLoadedScore()),
+            )
+            composeRule.setContent {
+                SheetSetTheme {
+                    ReaderScreen(
+                        reader, AppSettings(readerLayout = ReaderLayout.TWO_PAGE), WindowLayout.EXPANDED, SheetSetActions(),
+                    )
+                }
+            }
+            val secondSource = PdfSource(second.file)
+            for (index in 0..1) {
+                composeRule.waitUntil(5_000) {
+                    composeRule.runOnIdle {
+                        findPdfPage(composeRule.activity.window.decorView)?.loader
+                            ?.cachedAtAnySize(secondSource, index) != null
+                    }
+                }
+            }
+        } finally {
+            second.file.delete()
+        }
     }
 
     @Test

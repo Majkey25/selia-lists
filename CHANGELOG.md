@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+## [0.6.0-alpha.1] - 2026-12-23
+
+### Added
+
+- Drag the page with your finger while swiping. The next or previous page follows it in, also across songs in a setlist.
+- Render the visible part of a zoomed page at full screen resolution, so notes stay sharp at every zoom level.
+
+### Changed
+
+- Prepare the next and previous page before every turn, including the first and last pages of neighboring songs. Crossing into the next song no longer reopens the reader or waits for storage.
+- Show blank paper instead of a black screen when a page is not ready yet.
+- Render pages at the full width of large tablets.
+- Keep the library catalog in memory between page turns and save rapid turns in one write.
+- Reuse the drawing of finished annotations while writing, zooming and turning pages.
+- Compile the app's own code at install time with a baseline profile.
+
+### Fixed
+
+- Include every touch sample in fast pen and highlighter strokes, so curves stay round.
+- Keep page turns working after another song in the open list is deleted.
+- Stop showing an empty library while the saved one is still loading.
+- Stop refusing to export a short PDF when unused memory has not been released yet.
+
+## [0.5.0-alpha.28] - 2026-12-12
+
+- Keep repeated songs in their selected order and reject outdated setlist edits.
+- Reuse PDF renders that are already in progress.
+
+## [0.5.0-alpha.27] - 2026-11-25
+
+- Swipe or tap past the edge of a PDF to follow the library's filter and sort order.
+
+## [0.5.0-alpha.26] - 2026-11-25
+
+- Explain when a backup needs a newer version of the app.
+
+Versions 0.5.0-alpha.17 to alpha.25 were not published on GitHub.
+
 ## [0.5.0-alpha.16] - 2026-10-24
 
 ### Fixed

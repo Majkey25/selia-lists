@@ -52,6 +52,51 @@ class LibraryRepositoryTest {
     }
 
     @Test
+    fun unchangedCatalogIsReusedAndEveryOtherVersionIsReadAgain() = runBlocking {
+        val repository = LibraryRepository(root)
+        repository.createSetlist("First")
+        val loaded = repository.load()
+        assertSame(loaded, repository.load())
+        assertSame("Instances share one library", loaded, LibraryRepository(root).load())
+
+        val catalogFile = File(root, "catalog.json")
+        val replacement = File(root, "replacement.json")
+        replacement.writeText(catalogFile.readText().replace("First", "Other"))
+        assertEquals(catalogFile.length(), replacement.length())
+        check(replacement.setLastModified(catalogFile.lastModified()))
+        check(replacement.renameTo(catalogFile))
+        assertEquals(listOf("Other"), repository.load().setlists.map(Setlist::name))
+
+        LibraryRepository(root).createSetlist("Third")
+        assertEquals(listOf("Other", "Third"), repository.load().setlists.map(Setlist::name))
+        check(catalogFile.delete())
+        assertEquals(LibraryCatalog(), repository.load())
+    }
+
+    @Test
+    fun queuedPositionsSkipScoresThatNoLongerMatch() = runBlocking {
+        val repository = LibraryRepository(root)
+        val source = createPdf("positions.pdf", pages = 2)
+        val import = PdfImport("Positions.pdf", "application/pdf", source.length(), source::inputStream)
+        val kept = repository.importPdf(import)
+        val deleted = repository.importPdf(import)
+        repository.deleteScore(deleted.id)
+
+        repository.saveReaderPositions(
+            listOf(
+                ReaderPositionUpdate(deleted.id, 1, 0, 10),
+                ReaderPositionUpdate(kept.id, 1, 1, 20),
+            ),
+        )
+        val saved = repository.load().scores.single()
+        assertEquals(1 to 1, saved.lastPageIndex to saved.lastPagePart)
+        assertEquals(20L, saved.lastViewedAtEpochMs)
+
+        repository.saveReaderPositions(listOf(ReaderPositionUpdate(kept.id, 2, 0, 30)))
+        assertEquals(saved, repository.load().scores.single())
+    }
+
+    @Test
     fun validPdfIsImportedAndPersists() = runBlocking {
         val source = createPdf("valid.pdf", pages = 2)
         val repository = LibraryRepository(root)
