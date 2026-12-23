@@ -7,6 +7,10 @@ import org.json.JSONObject
 const val MAX_ANNOTATIONS_PER_PAGE = 10_000
 const val MAX_POINTS_PER_INK = 4_096
 const val MAX_TEXT_LENGTH = 4_000
+internal const val MAX_PAGE_ANNOTATION_WORK = 64_000L
+internal const val MAX_DOCUMENT_ANNOTATION_WORK = 1_000_000L
+internal const val MIN_PLAIN_TEXT_SIZE = 0.008f
+internal const val MAX_PLAIN_TEXT_SIZE = 0.25f
 const val LEGACY_HIGHLIGHTER_OPACITY = 105
 const val DEFAULT_ANNOTATION_OPACITY = 255
 val SUPPORTED_SYMBOL_IDS = setOf(
@@ -16,6 +20,27 @@ val SUPPORTED_SYMBOL_IDS = setOf(
 private const val MAX_MARKUP_RECTS = 512
 private const val MAX_ID_LENGTH = 128
 private const val MAX_HISTORY_STEPS = 100
+
+class AnnotationLimitException : IllegalArgumentException("Annotation complexity limit reached")
+
+// Text layout has a fixed cost even for a short label; geometry scales with its points.
+private val PageAnnotation.work: Long
+    get() = when (this) {
+        is TextBoxAnnotation -> 256L + text.length
+        is PlainTextAnnotation -> 256L + text.length
+        is InkAnnotation -> 1L + points.size
+        is MarkupAnnotation -> 1L + 4L * bounds.size
+        is ShapeAnnotation, is SymbolAnnotation -> 1L
+    }
+
+private fun requireAnnotationBudget(accepted: Boolean) {
+    if (!accepted) throw AnnotationLimitException()
+}
+
+private fun List<PageAnnotation>.checkedWork(): Long {
+    requireAnnotationBudget(size <= MAX_ANNOTATIONS_PER_PAGE)
+    return sumOf { it.work }.also { requireAnnotationBudget(it <= MAX_PAGE_ANNOTATION_WORK) }
+}
 
 fun canAppendAnnotations(currentCount: Int, additionalCount: Int): Boolean =
     currentCount in 0..MAX_ANNOTATIONS_PER_PAGE &&
@@ -138,8 +163,26 @@ data class TextBoxAnnotation(
 ) : PageAnnotation {
     init {
         requireValidId(id)
-        require(text.isNotBlank() && text.length <= MAX_TEXT_LENGTH) { "Invalid annotation text" }
+        requireValidText(text)
         require(lineHeight in 0.8f..2f) { "Invalid annotation line height" }
+        require(opacity in 0..255) { "Invalid annotation opacity" }
+    }
+}
+
+data class PlainTextAnnotation(
+    override val id: String,
+    val bounds: NormalizedRect,
+    val text: String,
+    val fontSize: Float,
+    val rotationDegrees: Float = 0f,
+    val color: AnnotationColor = AnnotationColor.BLACK,
+    val opacity: Int = DEFAULT_ANNOTATION_OPACITY,
+) : PageAnnotation {
+    init {
+        requireValidId(id)
+        requireValidText(text)
+        require(fontSize in MIN_PLAIN_TEXT_SIZE..MAX_PLAIN_TEXT_SIZE) { "Invalid annotation font size" }
+        require(rotationDegrees in -360f..360f) { "Invalid annotation rotation" }
         require(opacity in 0..255) { "Invalid annotation opacity" }
     }
 }
@@ -155,7 +198,7 @@ data class ShapeAnnotation(
 ) : PageAnnotation {
     init {
         requireValidId(id)
-        require(width > 0f && width <= 0.1f) { "Invalid shape width" }
+        require(width > 0f && width <= 0.2f) { "Invalid shape width" }
         require(opacity in 0..255) { "Invalid annotation opacity" }
     }
 }
@@ -179,18 +222,19 @@ data class SymbolAnnotation(
 }
 
 fun SymbolAnnotation.rotated(degrees: Float): SymbolAnnotation = copy(
-    rotationDegrees = ((degrees % 360f) + 360f) % 360f,
+    rotationDegrees = normalizedAnnotationRotation(degrees),
 )
+
+internal fun normalizedAnnotationRotation(degrees: Float): Float = ((degrees % 360f) + 360f) % 360f
 
 data class DocumentAnnotations(
     val pages: Map<Int, List<PageAnnotation>> = emptyMap(),
 ) {
     init {
-        require(pages.all { (page, annotations) ->
-            page >= 0 && annotations.size <= MAX_ANNOTATIONS_PER_PAGE
-        }) { "Invalid page annotations" }
-        val ids = pages.values.flatten().map(PageAnnotation::id)
-        require(ids.size == ids.distinct().size) { "Duplicate annotation ID" }
+        require(pages.keys.all { it >= 0 }) { "Invalid annotation page" }
+        requireAnnotationBudget(pages.values.sumOf { it.checkedWork() } <= MAX_DOCUMENT_ANNOTATION_WORK)
+        val ids = mutableSetOf<String>()
+        require(pages.values.all { page -> page.all { ids.add(it.id) } }) { "Duplicate annotation ID" }
     }
 
     fun withPage(page: Int, annotations: List<PageAnnotation>): DocumentAnnotations {
@@ -210,14 +254,14 @@ data class AnnotationHistory(
     val canRedo: Boolean get() = redoStates.isNotEmpty()
 
     init {
-        require(annotations.size <= MAX_ANNOTATIONS_PER_PAGE) { "Page annotation limit reached" }
+        annotations.checkedWork()
         require(annotations.map(PageAnnotation::id).distinct().size == annotations.size) {
             "Duplicate annotation ID"
         }
     }
 
     fun add(annotation: PageAnnotation): AnnotationHistory {
-        require(annotations.size < MAX_ANNOTATIONS_PER_PAGE) { "Page annotation limit reached" }
+        requireAnnotationBudget(annotations.size < MAX_ANNOTATIONS_PER_PAGE)
         require(annotations.none { it.id == annotation.id }) { "Duplicate annotation ID" }
         return replace(annotations + annotation)
     }
@@ -270,11 +314,25 @@ private fun requireValidId(id: String) {
     require(id.isNotBlank() && id.length <= MAX_ID_LENGTH) { "Invalid annotation ID" }
 }
 
+private fun requireValidText(text: String) {
+    require(text.isNotBlank() && text.length <= MAX_TEXT_LENGTH) { "Invalid annotation text" }
+}
+
+internal class NewerAnnotationVersionException : IllegalArgumentException("Unsupported annotation version")
+
 object AnnotationJson {
-    private const val VERSION = 3
+    private const val BASE_VERSION = 3
+    private const val PLAIN_TEXT_VERSION = 4
 
     fun encode(annotations: DocumentAnnotations): String = JSONObject()
-        .put("version", VERSION)
+        .put(
+            "version",
+            if (annotations.pages.values.any { page -> page.any { it is PlainTextAnnotation } }) {
+                PLAIN_TEXT_VERSION
+            } else {
+                BASE_VERSION
+            },
+        )
         .put(
             "pages",
             JSONObject().apply {
@@ -292,48 +350,42 @@ object AnnotationJson {
 
     fun decode(raw: String): DocumentAnnotations {
         val root = JSONObject(raw)
-        return when (root.getInt("version")) {
-            1 -> decodeVersionOne(root)
-            2 -> decodeVersionTwo(root)
-            VERSION -> decodeVersionThree(root)
-            else -> throw IllegalArgumentException("Unsupported annotation version")
-        }
-    }
-
-    private fun decodeVersionOne(root: JSONObject): DocumentAnnotations {
+        val version = root.exactInt("version")
+        if (version > PLAIN_TEXT_VERSION) throw NewerAnnotationVersionException()
+        require(version >= 1) { "Unsupported annotation version" }
         val pagesJson = root.getJSONObject("pages")
-        val pages = pagesJson.keys().asSequence().associate { pageKey ->
-            val page = pageKey.toInt()
-            val strokes = pagesJson.getJSONArray(pageKey)
-            page to List(strokes.length()) { index ->
-                strokes.getJSONObject(index).toLegacyInk("legacy-$page-$index")
-            }
+        require(pagesJson.keys().asSequence().map(String::toInt).toSet().size == pagesJson.length()) {
+            "Duplicate page index"
         }
-        return DocumentAnnotations(pages)
-    }
-
-    private fun decodeVersionTwo(root: JSONObject): DocumentAnnotations {
-        val pagesJson = root.getJSONObject("pages")
+        var documentWork = 0L
         val pages = pagesJson.keys().asSequence().associate { pageKey ->
             val page = pageKey.toInt()
             val annotations = pagesJson.getJSONArray(pageKey)
+            requireAnnotationBudget(annotations.length() <= MAX_ANNOTATIONS_PER_PAGE)
+            var pageWork = 0L
             page to List(annotations.length()) { index ->
-                annotations.getJSONObject(index).toVersionTwoAnnotation()
+                val value = annotations.getJSONObject(index)
+                val annotation = when (version) {
+                    1 -> value.toLegacyInk("legacy-$page-$index")
+                    2 -> value.toVersionTwoAnnotation()
+                    else -> value.toCurrentAnnotation(version)
+                }
+                pageWork += annotation.work
+                documentWork += annotation.work
+                requireAnnotationBudget(pageWork <= MAX_PAGE_ANNOTATION_WORK)
+                requireAnnotationBudget(documentWork <= MAX_DOCUMENT_ANNOTATION_WORK)
+                annotation
             }
         }
         return DocumentAnnotations(pages)
     }
 
-    private fun decodeVersionThree(root: JSONObject): DocumentAnnotations {
-        val pagesJson = root.getJSONObject("pages")
-        val pages = pagesJson.keys().asSequence().associate { pageKey ->
-            val page = pageKey.toInt()
-            val annotations = pagesJson.getJSONArray(pageKey)
-            page to List(annotations.length()) { index ->
-                annotations.getJSONObject(index).toVersionThreeAnnotation()
-            }
+    private fun JSONObject.exactInt(key: String): Int {
+        val value = getDouble(key)
+        require(value in Int.MIN_VALUE.toDouble()..Int.MAX_VALUE.toDouble() && value % 1.0 == 0.0) {
+            "Invalid annotation integer: $key"
         }
-        return DocumentAnnotations(pages)
+        return value.toInt()
     }
 
     private fun PageAnnotation.toJson(): JSONObject = when (this) {
@@ -362,6 +414,16 @@ object AnnotationJson {
             .put("size", size.name)
             .put("lineHeight", lineHeight.toDouble())
             .put("alignment", alignment.name)
+            .put("color", color.encoded())
+            .put("opacity", opacity)
+
+        is PlainTextAnnotation -> JSONObject()
+            .put("id", id)
+            .put("type", "plain-text")
+            .put("bounds", bounds.toJson())
+            .put("text", text)
+            .put("fontSize", fontSize.toDouble())
+            .put("rotationDegrees", rotationDegrees.toDouble())
             .put("color", color.encoded())
             .put("opacity", opacity)
 
@@ -454,14 +516,14 @@ object AnnotationJson {
         else -> throw IllegalArgumentException("Unsupported annotation type")
     }
 
-    private fun JSONObject.toVersionThreeAnnotation(): PageAnnotation = when (getString("type")) {
+    private fun JSONObject.toCurrentAnnotation(version: Int): PageAnnotation = when (getString("type")) {
         "ink" -> InkAnnotation(
             id = getString("id"),
             kind = InkKind.valueOf(getString("kind")),
             width = getDouble("width").toFloat(),
             points = getJSONArray("points").toPoints(),
             color = AnnotationColor.decode(getString("color")),
-            opacity = getInt("opacity"),
+            opacity = exactInt("opacity"),
         )
 
         "markup" -> MarkupAnnotation(
@@ -469,7 +531,7 @@ object AnnotationJson {
             kind = MarkupKind.valueOf(getString("kind")),
             bounds = getJSONArray("bounds").toRects(),
             color = AnnotationColor.decode(getString("color")),
-            opacity = getInt("opacity"),
+            opacity = exactInt("opacity"),
         )
 
         "text" -> TextBoxAnnotation(
@@ -480,8 +542,24 @@ object AnnotationJson {
             lineHeight = getDouble("lineHeight").toFloat(),
             alignment = AnnotationTextAlignment.valueOf(getString("alignment")),
             color = AnnotationColor.decode(getString("color")),
-            opacity = getInt("opacity"),
+            opacity = exactInt("opacity"),
         )
+
+        "plain-text" -> {
+            require(version >= PLAIN_TEXT_VERSION) { "Unsupported annotation type" }
+            val bounds = getJSONArray("bounds")
+            require(bounds.length() == 4) { "Invalid annotation bounds" }
+            val text = get("text") as? String ?: throw IllegalArgumentException("Invalid annotation text")
+            PlainTextAnnotation(
+                id = getString("id"),
+                bounds = bounds.toRect(),
+                text = text,
+                fontSize = getDouble("fontSize").toFloat(),
+                rotationDegrees = getDouble("rotationDegrees").toFloat(),
+                color = AnnotationColor.decode(getString("color")),
+                opacity = exactInt("opacity"),
+            )
+        }
 
         "shape" -> ShapeAnnotation(
             id = getString("id"),
@@ -490,7 +568,7 @@ object AnnotationJson {
             end = getJSONArray("end").toPoint(),
             width = getDouble("width").toFloat(),
             color = AnnotationColor.decode(getString("color")),
-            opacity = getInt("opacity"),
+            opacity = exactInt("opacity"),
         )
 
         "symbol" -> SymbolAnnotation(
@@ -500,7 +578,7 @@ object AnnotationJson {
             size = getDouble("size").toFloat(),
             rotationDegrees = getDouble("rotationDegrees").toFloat(),
             color = AnnotationColor.decode(getString("color")),
-            opacity = getInt("opacity"),
+            opacity = exactInt("opacity"),
         )
 
         else -> throw IllegalArgumentException("Unsupported annotation type")
@@ -542,11 +620,15 @@ object AnnotationJson {
 
     private fun NormalizedRect.toJson(): JSONArray = JSONArray(listOf(left, top, right, bottom))
 
-    private fun JSONArray.toPoints(): List<NormalizedPoint> =
-        List(length()) { index -> getJSONArray(index).toPoint() }
+    private fun JSONArray.toPoints(): List<NormalizedPoint> {
+        require(length() in 1..MAX_POINTS_PER_INK) { "Invalid ink point count" }
+        return List(length()) { index -> getJSONArray(index).toPoint() }
+    }
 
-    private fun JSONArray.toRects(): List<NormalizedRect> =
-        List(length()) { index -> getJSONArray(index).toRect() }
+    private fun JSONArray.toRects(): List<NormalizedRect> {
+        require(length() in 1..MAX_MARKUP_RECTS) { "Invalid markup bounds" }
+        return List(length()) { index -> getJSONArray(index).toRect() }
+    }
 
     private fun JSONArray.toPoint(): NormalizedPoint = NormalizedPoint(
         getDouble(0).toFloat(),

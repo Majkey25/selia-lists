@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="confirm_incoming_pdfs">Přidat sdílené PDF do knihovny? Počet souborů: %1$d</string>
     <string name="app_name">SeliaLists</string>
     <string name="tab_pdf">PDF</string>
     <string name="tab_setlists">Setlisty</string>
@@ -43,6 +44,9 @@
     <string name="choose_pdfs">Vyberte PDF z knihovny.</string>
     <string name="import_first">Nejprve importujte PDF na záložce PDF.</string>
     <string name="action_failed">Akci se nepodařilo dokončit.</string>
+    <string name="backup_needs_update">Tato záloha používá novější formát. Aktualizujte SeliaLists a zkuste to znovu.</string>
+    <string name="annotation_limit_reached">Tato změna překračuje limit složitosti anotací. Dosavadní anotace zůstaly zachovány.</string>
+    <string name="pdf_export_limit_reached">Toto PDF překračuje bezpečnou velikost exportu pro dostupnou paměť. Exportujte menší dokument. Originál zůstal zachován.</string>
     <string name="close">Zavřít</string>
     <string name="export">Exportovat</string>
     <string name="annotate">Anotovat</string>
@@ -94,6 +98,8 @@
     <string name="undo">Vrátit</string>
     <string name="redo">Znovu</string>
     <string name="done">Hotovo</string>
+    <string name="hide_editing_tools">Skrýt nástroje</string>
+    <string name="show_editing_tools">Zobrazit nástroje</string>
     <string name="previous">Předchozí</string>
     <string name="next">Další</string>
     <string name="pdf_page">Stránka PDF %1$d z %2$d</string>
@@ -127,7 +133,22 @@
     <string name="backup_restore_summary">Vytvořit, sdílet nebo obnovit zálohu ZIP</string>
     <string name="language_summary">Vyberte jazyk aplikace</string>
     <string name="appearance">Vzhled</string>
-    <string name="appearance_summary">Vyberte světlý nebo tmavý vzhled</string>
+    <string name="appearance_summary">Vyberte režim a barevný motiv</string>
+    <string name="theme_mode">Režim</string>
+    <string name="theme_system">Podle systému</string>
+    <string name="theme_palette">Barevný motiv</string>
+    <string name="theme_preview_summary">Každý motiv má světlý a tmavý náhled.</string>
+    <string name="theme_monochrome">Černobílý</string>
+    <string name="theme_ocean">Oceán</string>
+    <string name="theme_grove">Háj</string>
+    <string name="theme_ember">Žár</string>
+    <string name="theme_iris">Kosatec</string>
+    <string name="theme_lagoon">Laguna</string>
+    <string name="theme_rose">Růže</string>
+    <string name="theme_slate">Břidlice</string>
+    <string name="theme_custom">Vlastní</string>
+    <string name="theme_accent_hex">Barva motivu</string>
+    <string name="theme_accent_hex_hint">Šest hexadecimálních znaků, například #247668.</string>
     <string name="theme_light">Světlý</string>
     <string name="theme_dark">Tmavý</string>
     <string name="reader_tab_bookmark">Záložka</string>
@@ -173,6 +194,10 @@
     <string name="language_polish">Polski</string>
     <string name="keep_screen_awake">Nevypínat obrazovku</string>
     <string name="page_fit">Přizpůsobení stránky</string>
+    <string name="pdf_zoom">Přiblížení PDF</string>
+    <string name="pdf_zoom_status">Aktuálně %1$d %% · Uložené nastavení %2$d %%</string>
+    <string name="save_pdf_zoom">Uložit jako výchozí pro všechna PDF</string>
+    <string name="reset_pdf_zoom">Vrátit přiblížení na 100 %</string>
     <string name="fit_page">Stránka</string>
     <string name="fit_width">Šířka</string>
     <string name="page_turn_taps">Otáčení klepnutím</string>
@@ -184,7 +209,7 @@
     <string name="medium">Střední</string>
     <string name="large">Velké</string>
     <string name="app_version">Verze</string>
-    <string name="android_requirement">Vyžaduje Android 10 nebo novější</string>
+    <string name="android_requirement">Vyžaduje Android 9 nebo novější</string>
     <string name="privacy_offline">Offline. Bez účtu a sběru dat.</string>
     <string name="privacy_policy">Zásady ochrany soukromí</string>
     <string name="license">Licence</string>
@@ -195,6 +220,9 @@
     <string name="underline">Podtržení</string>
     <string name="strike_through">Přeškrtnutí</string>
     <string name="text_box">Textové pole</string>
+    <string name="insert_text">Vložit text</string>
+    <string name="plain_text_tool">Text</string>
+    <string name="plain_text_too_long">Tento text se na stránku nevejde.</string>
     <string name="line">Čára</string>
     <string name="arrow">Šipka</string>
     <string name="rectangle">Obdélník</string>

@@ -1,12 +1,70 @@
 package cz.teply.sheetset.pdf
 
 import cz.teply.sheetset.settings.AnnotationTextSize
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AnnotationJsonMigrationTest {
+    @Test
+    fun duplicatePageIndexesAreRejectedInEveryVersion() {
+        for (version in 1..4) {
+            assertThrows(IllegalArgumentException::class.java) {
+                AnnotationJson.decode("""{"version":$version,"pages":{"0":[],"00":[]}}""")
+            }
+        }
+    }
+
+    @Test
+    fun fractionalAndOverflowingVersionsAreRejected() {
+        for (version in listOf("3.5", "4294967299")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                AnnotationJson.decode("""{"version":$version,"pages":{}}""")
+            }
+        }
+    }
+
+    @Test
+    fun fractionalAndOverflowingOpacityIsRejected() {
+        val source = JSONObject(
+            AnnotationJson.encode(DocumentAnnotations(mapOf(0 to listOf(symbolAnnotation())))),
+        )
+        val symbol = source.getJSONObject("pages").getJSONArray("0").getJSONObject(0)
+
+        for (opacity in listOf<Number>(12.5, 4_294_967_551L, -4_294_967_296L)) {
+            symbol.put("opacity", opacity)
+            assertThrows(IllegalArgumentException::class.java) {
+                AnnotationJson.decode(source.toString())
+            }
+        }
+    }
+
+    @Test
+    fun aggregateTextLimitsApplyToDecodedPagesAndWholeDocument() {
+        val labels = List(15) { index ->
+            TextBoxAnnotation(
+                "text-$index", NormalizedRect(0.1f, 0.1f, 0.5f, 0.3f),
+                "a".repeat(MAX_TEXT_LENGTH), AnnotationTextSize.MEDIUM,
+            )
+        }
+        val accepted = DocumentAnnotations(mapOf(0 to labels))
+        assertEquals(accepted, AnnotationJson.decode(AnnotationJson.encode(accepted)))
+        val raw = JSONObject(AnnotationJson.encode(accepted))
+        val page = raw.getJSONObject("pages").getJSONArray("0")
+        page.put(JSONObject(page.getJSONObject(0).toString()).put("id", "extra"))
+        assertThrows(AnnotationLimitException::class.java) { AnnotationJson.decode(raw.toString()) }
+
+        val pages = (0 until 15).associateWith { pageIndex ->
+            labels.map { it.copy(id = "$pageIndex-${it.id}") }
+        }
+        val document = DocumentAnnotations(pages)
+        assertThrows(AnnotationLimitException::class.java) {
+            document.withPage(15, labels.map { it.copy(id = "15-${it.id}") })
+        }
+    }
+
     @Test
     fun versionOneStrokesMigrateWithoutLoss() {
         val legacy = """
@@ -94,6 +152,25 @@ class AnnotationJsonMigrationTest {
     }
 
     @Test
+    fun widestEditorShapesRoundTripAndRejectLargerWidths() {
+        val shapes = ShapeKind.entries.map { kind ->
+            ShapeAnnotation(
+                id = kind.name,
+                kind = kind,
+                start = NormalizedPoint(0.2f, 0.2f),
+                end = NormalizedPoint(0.8f, 0.8f),
+                width = 6.normalizedAnnotationWidth(),
+            )
+        }
+        val source = DocumentAnnotations(mapOf(0 to shapes))
+
+        assertEquals(source, AnnotationJson.decode(AnnotationJson.encode(source)))
+        assertThrows(IllegalArgumentException::class.java) {
+            shapes.first().copy(width = 0.2001f)
+        }
+    }
+
+    @Test
     fun duplicateIdsAndBlankTextAreRejected() {
         val ink = InkAnnotation(
             id = "same",
@@ -151,6 +228,54 @@ class AnnotationJsonMigrationTest {
     }
 
     @Test
+    fun plainAndBoxedTextSurviveVersionFourRoundTripTogether() {
+        val plain = plainTextAnnotation()
+        val boxed = TextBoxAnnotation("old", plain.bounds, "Original", AnnotationTextSize.MEDIUM)
+        val source = DocumentAnnotations(mapOf(1 to listOf(boxed, plain)))
+        val raw = AnnotationJson.encode(source)
+
+        assertEquals(4, JSONObject(raw).getInt("version"))
+        assertEquals(source, AnnotationJson.decode(raw))
+        assertEquals(3, JSONObject(AnnotationJson.encode(source.withPage(1, listOf(boxed)))).getInt("version"))
+    }
+
+    @Test
+    fun malformedPlainTextIsRejectedDuringDecode() {
+        val raw = JSONObject(AnnotationJson.encode(DocumentAnnotations(mapOf(0 to listOf(plainTextAnnotation())))))
+        val annotation = raw.getJSONObject("pages").getJSONArray("0").getJSONObject(0)
+        assertThrows(IllegalArgumentException::class.java) {
+            AnnotationJson.decode(raw.put("version", 3).toString())
+        }
+        raw.put("version", 4)
+
+        for ((field, invalidValue) in listOf(
+            "fontSize" to 0.251,
+            "rotationDegrees" to 361,
+            "opacity" to 12.5,
+            "text" to " ",
+            "text" to 12,
+        )) {
+            val previous = annotation.get(field)
+            annotation.put(field, invalidValue)
+            assertThrows(IllegalArgumentException::class.java) { AnnotationJson.decode(raw.toString()) }
+            annotation.put(field, previous)
+        }
+    }
+
+    @Test
+    fun plainTextUsesTheSharedDecodedPageBudget() {
+        val text = plainTextAnnotation().copy(text = "a".repeat(MAX_TEXT_LENGTH))
+        val boxed = List(15) { index ->
+            TextBoxAnnotation("old-$index", text.bounds, text.text, AnnotationTextSize.MEDIUM)
+        }
+        val raw = JSONObject(AnnotationJson.encode(DocumentAnnotations(mapOf(0 to listOf(text) + boxed.dropLast(1)))))
+        val page = raw.getJSONObject("pages").getJSONArray("0")
+        page.put(JSONObject(page.getJSONObject(1).toString()).put("id", boxed.last().id))
+
+        assertThrows(AnnotationLimitException::class.java) { AnnotationJson.decode(raw.toString()) }
+    }
+
+    @Test
     fun symbolAppearanceSurvivesVersionThreeRoundTrip() {
         val source = DocumentAnnotations(mapOf(3 to listOf(symbolAnnotation())))
 
@@ -180,6 +305,16 @@ class AnnotationJsonMigrationTest {
         assertThrows(IllegalArgumentException::class.java) { valid.copy(opacity = -1) }
         assertThrows(IllegalArgumentException::class.java) { valid.copy(opacity = 256) }
     }
+
+    private fun plainTextAnnotation(): PlainTextAnnotation = PlainTextAnnotation(
+        id = "plain",
+        bounds = NormalizedRect(0.1f, 0.2f, 0.35f, 0.27f),
+        text = "Příliš žluťoučký kůň 🎶\nrit.",
+        fontSize = 0.04f,
+        rotationDegrees = -135f,
+        color = AnnotationColor.BLUE,
+        opacity = 123,
+    )
 
     private fun symbolAnnotation(): SymbolAnnotation = SymbolAnnotation(
         id = "symbol",

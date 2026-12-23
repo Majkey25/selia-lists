@@ -9,14 +9,20 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -24,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
@@ -34,8 +41,13 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.espresso.Espresso
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
 import cz.teply.sheetset.data.LibraryCatalog
+import cz.teply.sheetset.data.MAX_TITLE_LENGTH
 import cz.teply.sheetset.data.Score
 import cz.teply.sheetset.data.Setlist
 import cz.teply.sheetset.pdf.DocumentAnnotations
@@ -44,6 +56,7 @@ import cz.teply.sheetset.pdf.AnnotationTextAlignment
 import cz.teply.sheetset.pdf.InkAnnotation
 import cz.teply.sheetset.pdf.NormalizedRect
 import cz.teply.sheetset.pdf.PageAnnotation
+import cz.teply.sheetset.pdf.PlainTextAnnotation
 import cz.teply.sheetset.pdf.TextBoxAnnotation
 import cz.teply.sheetset.settings.AppSettings
 import cz.teply.sheetset.settings.AnnotationTextSize
@@ -54,6 +67,7 @@ import cz.teply.sheetset.ui.COLOR_PANEL_SCROLL_TAG
 import cz.teply.sheetset.ui.PDF_PAGE_TEST_TAG
 import cz.teply.sheetset.ui.SheetSetActions
 import cz.teply.sheetset.ui.SheetSetApp
+import cz.teply.sheetset.ui.SetlistDetail
 import cz.teply.sheetset.ui.SheetSetTheme
 import cz.teply.sheetset.ui.PerformanceToolsSheet
 import cz.teply.sheetset.ui.ReaderPanel
@@ -171,6 +185,34 @@ class SheetSetFlowTest {
     }
 
     @Test
+    fun setlistSearchBoundsAndRestoresQuery() {
+        val restorationTester = StateRestorationTester(composeRule)
+        val query = "x".repeat(MAX_TITLE_LENGTH)
+        restorationTester.setContent {
+            SheetSetTheme {
+                SheetSetApp(
+                    LibraryUiState(catalog = LibraryCatalog(setlists = listOf(Setlist("set-1", "Show")))),
+                    SheetSetActions(),
+                )
+            }
+        }
+        composeRule.onNodeWithText("Setlists").performClick()
+        composeRule.onNodeWithContentDescription("Search setlists").performClick()
+        composeRule.onNode(hasSetTextAction()).performTextInput("$query-extra")
+        assertEquals(
+            query,
+            composeRule.onNode(hasSetTextAction()).fetchSemanticsNode().config[SemanticsProperties.EditableText].text,
+        )
+
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        assertEquals(
+            query,
+            composeRule.onNode(hasSetTextAction()).fetchSemanticsNode().config[SemanticsProperties.EditableText].text,
+        )
+    }
+
+    @Test
     fun searchOpensOnlyWhenRequested() {
         val score = Score("score-1", "Moonlight Sonata", "score-1.pdf", 3, 1L)
         composeRule.setContent {
@@ -239,7 +281,7 @@ class SheetSetFlowTest {
             SheetSetTheme {
                 SheetSetApp(
                     LibraryUiState(catalog = LibraryCatalog(scores = listOf(score))),
-                    SheetSetActions(openScoreAt = { _, page -> openedPage = page }),
+                    SheetSetActions(openScoreAt = { _, page, _ -> openedPage = page }),
                 )
             }
         }
@@ -319,7 +361,7 @@ class SheetSetFlowTest {
             SheetSetTheme {
                 SheetSetApp(
                     LibraryUiState(catalog = LibraryCatalog(scores = listOf(score))),
-                    SheetSetActions(openScore = { opened = true }),
+                    SheetSetActions(openScore = { _, _ -> opened = true }),
                 )
             }
         }
@@ -371,6 +413,288 @@ class SheetSetFlowTest {
     }
 
     @Test
+    fun movingIdenticalOccurrencesDoesNotWaitForPersistence() {
+        val score = Score("score-1", "Song", "score-1.pdf", 2, 1L)
+        val setlist = Setlist("set-1", "Show", listOf(score.id, score.id))
+        var reorderCount = 0
+        composeRule.setContent {
+            SheetSetTheme {
+                SetlistDetail(
+                    setlist = setlist,
+                    scores = listOf(score),
+                    actions = SheetSetActions(reorderScores = { _, _ -> reorderCount++ }),
+                    busy = false,
+                    onBack = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("Edit order").performClick()
+        val moveDown = composeRule.onAllNodesWithContentDescription("Reorder", useUnmergedTree = true)[0]
+            .fetchSemanticsNode().config[SemanticsActions.CustomActions].single()
+
+        composeRule.runOnIdle { assertTrue(moveDown.action()) }
+
+        composeRule.onNodeWithText("Add PDFs").assertIsEnabled()
+        composeRule.onNodeWithText("Done").assertIsEnabled()
+        composeRule.onAllNodesWithContentDescription("Reorder", useUnmergedTree = true)[0].performTouchInput {
+            down(center)
+            moveTo(center.copy(y = center.y + height * 1.5f))
+            up()
+        }
+
+        composeRule.runOnIdle { assertEquals(0, reorderCount) }
+        composeRule.onNodeWithText("Add PDFs").assertIsEnabled()
+        composeRule.onNodeWithText("Done").assertIsEnabled().performClick()
+        composeRule.onNodeWithText("Edit order").assertIsDisplayed()
+    }
+
+    @Test
+    fun dragUsesCurrentIndexAfterFastRemovalAndRepeatedReorder() {
+        val first = Score("score-1", "First song", "score-1.pdf", 2, 1L)
+        val second = Score("score-2", "Second song", "score-2.pdf", 2, 2L)
+        val third = Score("score-3", "Third song", "score-3.pdf", 2, 3L)
+        var busy by mutableStateOf(false)
+        var catalog by mutableStateOf(
+            LibraryCatalog(
+                scores = listOf(first, second, third),
+                setlists = listOf(Setlist("set-1", "Show", listOf(first.id, second.id, third.id))),
+            ),
+        )
+        composeRule.setContent {
+            SheetSetTheme {
+                SetlistDetail(
+                    setlist = catalog.setlists.single(),
+                    scores = catalog.scores,
+                    actions = SheetSetActions(
+                        removeScore = { setlist, index -> catalog = catalog.removeScoreFromSetlist(setlist, index) },
+                        reorderScores = { setlist, ids -> catalog = catalog.reorderScores(setlist, ids) },
+                    ),
+                    busy = busy,
+                    onBack = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("Edit order").performClick()
+        // Start the handler before its row index changes.
+        composeRule.onAllNodesWithContentDescription("Reorder", useUnmergedTree = true)[1]
+            .performTouchInput { click(center) }
+        composeRule.onAllNodesWithContentDescription("Remove")[0].performClick()
+
+        composeRule.onAllNodesWithContentDescription("Reorder", useUnmergedTree = true)[0].performTouchInput {
+            down(center)
+            moveTo(center.copy(y = center.y + height * 1.5f))
+            up()
+        }
+
+        composeRule.runOnIdle {
+            assertEquals(listOf(third.id, second.id), catalog.setlists.single().scoreIds)
+        }
+        composeRule.onAllNodesWithText("First song").assertCountEquals(0)
+        composeRule.onAllNodesWithContentDescription("Reorder", useUnmergedTree = true)[0].performTouchInput {
+            down(center)
+            moveTo(center.copy(y = center.y + height * 1.5f))
+            up()
+        }
+
+        composeRule.runOnIdle {
+            assertEquals(listOf(second.id, third.id), catalog.setlists.single().scoreIds)
+            busy = true
+        }
+        composeRule.onNodeWithText("Done").assertIsEnabled().performClick()
+        composeRule.onAllNodesWithContentDescription("Reorder").assertCountEquals(0)
+        composeRule.onNodeWithText("Edit order").assertIsNotEnabled()
+        composeRule.runOnIdle {
+            busy = false
+            assertEquals(listOf(second.id, third.id), catalog.setlists.single().scoreIds)
+        }
+        composeRule.onNodeWithText("Edit order").assertIsEnabled()
+    }
+
+    @Test
+    fun refreshedOrderCancelsDragBeforeRelease() {
+        val scores = (1..3).map { Score("score-$it", "Song $it", "score-$it.pdf", 1, 1L) }
+        var setlist by mutableStateOf(Setlist("set-1", "Show", scores.map(Score::id)))
+        var writes = 0
+        composeRule.setContent {
+            SheetSetTheme {
+                SetlistDetail(
+                    setlist = setlist,
+                    scores = scores,
+                    actions = SheetSetActions(reorderScores = { _, _ -> writes++ }),
+                    busy = false,
+                    onBack = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("Edit order").performClick()
+        val handles = composeRule.onAllNodesWithContentDescription("Reorder", useUnmergedTree = true)
+        handles[0].performTouchInput {
+            down(center)
+            moveTo(center.copy(y = center.y + height * 1.5f))
+        }
+        composeRule.onAllNodesWithContentDescription("Remove")[0].assertIsNotEnabled()
+        composeRule.runOnIdle { setlist = setlist.copy(scoreIds = setlist.scoreIds.reversed()) }
+        handles[0].performTouchInput { up() }
+
+        composeRule.runOnIdle { assertEquals(0, writes) }
+        composeRule.onAllNodesWithContentDescription("Remove")[0].assertIsEnabled()
+        assertTrue(
+            composeRule.onNodeWithText("Song 3").fetchSemanticsNode().boundsInRoot.top <
+                composeRule.onNodeWithText("Song 1").fetchSemanticsNode().boundsInRoot.top,
+        )
+    }
+
+    @Test
+    fun failedReorderWithoutBusyEmissionRestoresOrderAndAllowsRetry() {
+        val first = Score("score-1", "First song", "score-1.pdf", 2, 1L)
+        val second = Score("score-2", "Second song", "score-2.pdf", 2, 2L)
+        var catalog by mutableStateOf(
+            LibraryCatalog(
+                scores = listOf(first, second),
+                setlists = listOf(Setlist("set-1", "Show", listOf(first.id, second.id))),
+            ),
+        )
+        var attempts = 0
+        composeRule.setContent {
+            SheetSetTheme {
+                SetlistDetail(
+                    setlist = catalog.setlists.single(),
+                    scores = catalog.scores,
+                    actions = SheetSetActions(reorderScores = { setlist, ids ->
+                        attempts++
+                        // The first write fails before loading reaches a rendered frame.
+                        if (attempts > 1) catalog = catalog.reorderScores(setlist, ids)
+                    }),
+                    busy = false,
+                    onBack = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("Edit order").performClick()
+        composeRule.onAllNodesWithContentDescription("Reorder", useUnmergedTree = true)[0].performTouchInput {
+            down(center)
+            moveTo(center.copy(y = center.y + height * 1.5f))
+            up()
+        }
+
+        composeRule.runOnIdle { assertEquals(1, attempts) }
+        composeRule.onNodeWithText("Add PDFs").assertIsEnabled()
+        composeRule.onNodeWithText("Done").assertIsEnabled()
+        assertTrue(
+            composeRule.onNodeWithText(first.title).fetchSemanticsNode().boundsInRoot.top <
+                composeRule.onNodeWithText(second.title).fetchSemanticsNode().boundsInRoot.top,
+        )
+        composeRule.onAllNodesWithContentDescription("Reorder", useUnmergedTree = true)[0].performTouchInput {
+            down(center)
+            moveTo(center.copy(y = center.y + height * 1.5f))
+            up()
+        }
+
+        composeRule.runOnIdle {
+            assertEquals(2, attempts)
+            assertEquals(listOf(second.id, first.id), catalog.setlists.single().scoreIds)
+        }
+        composeRule.onNodeWithText("Done").assertIsEnabled()
+    }
+
+    @Test
+    fun dragTargetUsesMeasuredRowHeightIncludingDivider() {
+        val scores = (1..3).map { index -> Score("score-$index", "Song $index", "score-$index.pdf", 2, 1L) }
+        val setlist = Setlist("set-1", "Show", scores.map(Score::id))
+        var reordered = emptyList<String>()
+        var touchSlop = 0f
+        composeRule.setContent {
+            SheetSetTheme {
+                touchSlop = LocalViewConfiguration.current.touchSlop
+                SetlistDetail(
+                    setlist = setlist,
+                    scores = scores,
+                    actions = SheetSetActions(reorderScores = { _, ids -> reordered = ids }),
+                    busy = false,
+                    onBack = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("Edit order").performClick()
+        val first = composeRule.onNodeWithText(scores[0].title).fetchSemanticsNode().boundsInRoot
+        val second = composeRule.onNodeWithText(scores[1].title).fetchSemanticsNode().boundsInRoot
+        val distance = (second.center.y - first.center.y) * 1.5f - 1f
+
+        composeRule.onAllNodesWithContentDescription("Reorder", useUnmergedTree = true)[0].performTouchInput {
+            down(center)
+            moveTo(center.copy(y = center.y + touchSlop + distance))
+            up()
+        }
+
+        composeRule.runOnIdle { assertEquals(listOf(scores[1].id, scores[0].id, scores[2].id), reordered) }
+    }
+
+    @Test
+    fun addPdfDialogRestoresSelectionAndExcludesDeletedScores() {
+        val restorationTester = StateRestorationTester(composeRule)
+        val first = Score("score-1", "First song", "score-1.pdf", 2, 1L)
+        val second = Score("score-2", "Second song", "score-2.pdf", 2, 2L)
+        var scores by mutableStateOf(listOf(first, second))
+        var added = emptyList<String>()
+        restorationTester.setContent {
+            SheetSetTheme {
+                SetlistDetail(
+                    setlist = Setlist("set-1", "Show"),
+                    scores = scores,
+                    actions = SheetSetActions(addScores = { _, ids -> added = ids }),
+                    busy = false,
+                    onBack = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("Add PDFs").performClick()
+        composeRule.onNodeWithText("First song").performClick()
+        composeRule.onNodeWithText("Second song").performClick()
+
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        composeRule.onAllNodes(
+            SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On),
+            useUnmergedTree = true,
+        ).assertCountEquals(2)
+        composeRule.onNodeWithText("Add").assertIsEnabled()
+        composeRule.runOnIdle { scores = listOf(first) }
+        composeRule.onAllNodesWithText("Second song").assertCountEquals(0)
+        composeRule.onNodeWithText("Add").assertIsEnabled().performClick()
+        composeRule.runOnIdle { assertEquals(listOf(first.id), added) }
+    }
+
+    @Test
+    fun addPdfDialogExposesOneNamedCheckedCheckbox() {
+        val score = Score("score-1", "Song", "score-1.pdf", 2, 1L)
+        var added = emptyList<String>()
+        composeRule.setContent {
+            SheetSetTheme {
+                SetlistDetail(
+                    setlist = Setlist("set-1", "Show"),
+                    scores = listOf(score),
+                    actions = SheetSetActions(addScores = { _, ids -> added = ids }),
+                    busy = false,
+                    onBack = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("Add PDFs").performClick()
+        val checkbox = composeRule.onNode(
+            hasText(score.title) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox),
+        )
+        checkbox.assertIsOff().performClick()
+        checkbox.assertIsOn()
+        composeRule.onAllNodes(
+            SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox),
+        ).assertCountEquals(1)
+        checkbox.performClick().assertIsOff().performClick()
+        composeRule.onNodeWithText("Add").performClick()
+
+        composeRule.runOnIdle { assertEquals(listOf(score.id), added) }
+    }
+
+    @Test
     fun setlistEditingControlsStayOutOfBrowseMode() {
         val first = Score("score-1", "First song", "score-1.pdf", 2, 1L)
         val second = Score("score-2", "Second song", "score-2.pdf", 2, 2L)
@@ -397,6 +721,18 @@ class SheetSetFlowTest {
         composeRule.onAllNodesWithContentDescription("Move up").assertCountEquals(0)
         composeRule.onAllNodesWithContentDescription("Move down").assertCountEquals(0)
         composeRule.onAllNodesWithContentDescription("Remove").assertCountEquals(2)
+
+        composeRule.onNodeWithText("Add PDFs").performClick()
+        composeRule.onNodeWithText("Cancel").assertIsDisplayed()
+        Espresso.pressBack()
+        composeRule.onNodeWithText("Done").assertIsDisplayed()
+        Espresso.pressBack()
+        composeRule.onAllNodesWithContentDescription("Remove").assertCountEquals(0)
+
+        composeRule.onNodeWithText("Edit order").performClick()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.onNodeWithText("Edit order").assertIsDisplayed()
+        composeRule.onNodeWithText(first.title).assertIsDisplayed()
     }
 
     @Test
@@ -476,9 +812,8 @@ class SheetSetFlowTest {
         }
 
         composeRule.onNodeWithContentDescription("Pen").assertIsSelected()
-        composeRule.onNodeWithContentDescription("Straight line").assertIsNotSelected()
-        composeRule.onNodeWithContentDescription("Straight line").performClick()
-        composeRule.onNodeWithContentDescription("Straight line").assertIsSelected()
+        composeRule.onNodeWithContentDescription("Straight line")
+            .performScrollTo().assertIsNotSelected().performClick().assertIsSelected()
 
         composeRule.onNodeWithContentDescription("Eraser").performClick()
         composeRule.onAllNodesWithContentDescription("Color").assertCountEquals(0)
@@ -526,6 +861,34 @@ class SheetSetFlowTest {
     }
 
     @Test
+    fun textShortcutInDrawingToolbarOpensFocusedEditorWithoutAnotherTap() {
+        val file = onePagePdf()
+        var saved: PageAnnotation? = null
+        try {
+            setReaderContent(file = file, onSaveAnnotations = { _, page, annotations ->
+                saved = annotations.pages[page]?.singleOrNull()
+            })
+            composeRule.onNodeWithContentDescription("Annotation").performClick()
+            composeRule.onNodeWithContentDescription("Pen").performClick()
+            openInlineText()
+            composeRule.onAllNodes(isDialog()).assertCountEquals(0)
+            composeRule.onNode(hasSetTextAction()).assertIsFocused().performTextInput("Repeat twice")
+            composeRule.onNodeWithContentDescription("Done").performClick()
+
+            composeRule.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+            composeRule.onNodeWithContentDescription("Select").assertIsSelected()
+            composeRule.runOnIdle {
+                val text = saved as PlainTextAnnotation
+                assertEquals("Repeat twice", text.text)
+                assertEquals(0.5f, text.bounds.left, 0.02f)
+                assertEquals(0.5f, text.bounds.top, 0.02f)
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
     fun doneThenAnnotateRestoresTheLastEditorTool() {
         setReaderContent()
         composeRule.onNodeWithContentDescription("Annotation").performClick()
@@ -563,12 +926,11 @@ class SheetSetFlowTest {
         events += "objects-start"
         composeRule.onNodeWithContentDescription("Objects").performClick()
         events += "objects"
-        composeRule.onNodeWithContentDescription("Text box").performClick()
+        openInlineText()
         events += "text-tool"
-        waitForPdfPage()
-        composeRule.onNodeWithTag(PDF_PAGE_TEST_TAG).performTouchInput { click(center) }
+        composeRule.onNode(hasSetTextAction()).assertIsFocused()
         events += "text-open"
-        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithContentDescription("Done").performClick()
         events += "text-cancel"
         composeRule.onNodeWithContentDescription("Done").performClick()
         events += "done"
@@ -611,6 +973,7 @@ class SheetSetFlowTest {
         composeRule.onNodeWithContentDescription("Draw").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Ellipse").assertIsSelected()
         composeRule.onAllNodesWithContentDescription("Select").assertCountEquals(0)
+        composeRule.onNodeWithContentDescription("Insert text").assertDoesNotExist()
     }
 
     @Test
@@ -665,6 +1028,7 @@ class SheetSetFlowTest {
     @Test
     fun colorPanelShowsQuickRecentCustomOpacityAndEyedropper() {
         val editor = AppSettings().editor
+        var applied: AnnotationColor? = null
         composeRule.setContent {
             SheetSetTheme {
                 ColorPanel(
@@ -672,9 +1036,8 @@ class SheetSetFlowTest {
                     opacity = 255,
                     quickColors = editor.quickColors,
                     recentColors = listOf(AnnotationColor(0xFF123456.toInt())),
-                    onDismiss = {},
                     onEyedropper = {},
-                    onConfirm = { _, _ -> },
+                    onClose = { color, _ -> applied = color },
                 )
             }
         }
@@ -698,9 +1061,11 @@ class SheetSetFlowTest {
         composeRule.onNode(hasSetTextAction()).performTextReplacement("#12ABEF")
         composeRule.onNode(hasSetTextAction()).assertTextContains("#12ABEF")
         composeRule.onAllNodesWithText("#12ABEF").assertCountEquals(2)
-        composeRule.onNodeWithText("Apply").assertIsEnabled()
+        composeRule.onNodeWithText("Apply").assertDoesNotExist()
         composeRule.onAllNodesWithText("Saturation").assertCountEquals(0)
         composeRule.onAllNodesWithText("Brightness").assertCountEquals(0)
+        composeRule.onNodeWithContentDescription("Close").performClick()
+        composeRule.runOnIdle { assertEquals(AnnotationColor(0xFF12ABEF.toInt()), applied) }
     }
 
     @Test
@@ -799,6 +1164,8 @@ class SheetSetFlowTest {
                     reader = reader,
                     settings = AppSettings(),
                     windowLayout = WindowLayout.COMPACT,
+                    zoomPercent = 100,
+                    onResetZoom = {},
                     onSettings = {},
                     onJump = {},
                     onAddBookmark = {},
@@ -955,13 +1322,20 @@ class SheetSetFlowTest {
             }
         }
 
-        composeRule.onRoot().performTouchInput { click(center) }
-        composeRule.onRoot().performTouchInput { click(center) }
-        composeRule.onNodeWithContentDescription("Annotation").assertIsDisplayed()
-
-        composeRule.waitUntil(timeoutMillis = 4_000) {
-            composeRule.onAllNodesWithContentDescription("Annotation")
-                .fetchSemanticsNodes().isEmpty()
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.onRoot().performTouchInput { click(center) }
+            composeRule.mainClock.advanceTimeBy(200)
+            composeRule.onAllNodesWithContentDescription("Annotation").assertCountEquals(0)
+            composeRule.onRoot().performTouchInput { click(center) }
+            composeRule.mainClock.advanceTimeBy(200)
+            composeRule.onNodeWithContentDescription("Annotation").assertIsDisplayed()
+            composeRule.mainClock.advanceTimeBy(1_200)
+            composeRule.onNodeWithContentDescription("Annotation").assertIsDisplayed()
+            composeRule.mainClock.advanceTimeBy(300)
+            composeRule.onAllNodesWithContentDescription("Annotation").assertCountEquals(0)
+        } finally {
+            composeRule.mainClock.autoAdvance = true
         }
     }
 
@@ -997,6 +1371,14 @@ class SheetSetFlowTest {
         }
         composeRule.onNodeWithTag(PDF_PAGE_TEST_TAG).assertIsDisplayed()
         composeRule.waitForIdle()
+    }
+
+    private fun openInlineText() {
+        val shortcut = hasContentDescription("Insert text") and !SemanticsMatcher.keyIsDefined(SemanticsProperties.Disabled)
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(shortcut).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNode(shortcut).assertIsDisplayed().performClick()
     }
 
     private fun setReaderContent(

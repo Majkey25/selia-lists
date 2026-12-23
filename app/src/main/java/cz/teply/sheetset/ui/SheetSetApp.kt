@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -45,6 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,7 +61,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cz.teply.sheetset.LibraryUiState
 import cz.teply.sheetset.R
+import cz.teply.sheetset.data.BACKUP_FILE_BASENAME
+import cz.teply.sheetset.data.MAX_TITLE_LENGTH
 import cz.teply.sheetset.data.Score
+import cz.teply.sheetset.data.Setlist
 import cz.teply.sheetset.pdf.DocumentAnnotations
 import cz.teply.sheetset.settings.AppSettings
 import cz.teply.sheetset.settings.ReaderLayout
@@ -68,8 +73,8 @@ import kotlinx.coroutines.launch
 data class SheetSetActions(
     val importPdfs: (List<Uri>) -> Unit = {},
     val createSetlist: (String) -> Unit = {},
-    val openScore: (Score) -> Unit = {},
-    val openScoreAt: (Score, Int) -> Unit = { _, _ -> },
+    val openScore: (Score, List<String>) -> Unit = { _, _ -> },
+    val openScoreAt: (Score, Int, List<String>) -> Unit = { _, _, _ -> },
     val openSetlistScore: (String, Int) -> Unit = { _, _ -> },
     val closeReader: () -> Unit = {},
     val previousPage: (ReaderLayout) -> Unit = {},
@@ -87,8 +92,8 @@ data class SheetSetActions(
     val updateScoreLabels: (String, List<String>) -> Unit = { _, _ -> },
     val updateSetlistLabels: (String, List<String>) -> Unit = { _, _ -> },
     val addScores: (String, List<String>) -> Unit = { _, _ -> },
-    val removeScore: (String, Int) -> Unit = { _, _ -> },
-    val reorderScores: (String, List<String>) -> Unit = { _, _ -> },
+    val removeScore: (Setlist, Int) -> Unit = { _, _ -> },
+    val reorderScores: (Setlist, List<String>) -> Unit = { _, _ -> },
     val updateSettings: (AppSettings) -> Unit = {},
     val selectLanguage: (String?) -> Unit = {},
     val createBackup: (Uri) -> Unit = {},
@@ -102,6 +107,27 @@ fun SheetSetApp(
     actions: SheetSetActions,
     windowLayout: WindowLayout = WindowLayout.COMPACT,
 ) {
+    val errorMessage = state.error?.let { stringResource(it) }
+    val snackbarHost = remember { SnackbarHostState() }
+    LaunchedEffect(state.error) {
+        if (errorMessage != null) snackbarHost.showSnackbar(errorMessage)
+    }
+
+    Box(Modifier.fillMaxSize().imePadding()) {
+        SheetSetContent(state, actions, windowLayout)
+        SnackbarHost(
+            hostState = snackbarHost,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+        )
+    }
+}
+
+@Composable
+private fun SheetSetContent(
+    state: LibraryUiState,
+    actions: SheetSetActions,
+    windowLayout: WindowLayout,
+) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var activeSetlistId by rememberSaveable { mutableStateOf<String?>(null) }
     var createSetlist by rememberSaveable { mutableStateOf(false) }
@@ -109,6 +135,7 @@ fun SheetSetApp(
     var importOptions by rememberSaveable { mutableStateOf(false) }
     var pendingRestore by rememberSaveable { mutableStateOf<Uri?>(null) }
     var setlistName by rememberSaveable { mutableStateOf("") }
+    val libraryState = rememberSaveableStateHolder()
     val context = LocalContext.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -122,22 +149,17 @@ fun SheetSetApp(
     val restoreLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri -> pendingRestore = uri }
-    val errorMessage = stringResource(R.string.action_failed)
-    val snackbarHost = remember { SnackbarHostState() }
     val activeSetlist = state.catalog.setlists.firstOrNull { it.id == activeSetlistId }
     val closeCreateDialog = {
         setlistName = ""
         createSetlist = false
     }
 
-    LaunchedEffect(state.error) {
-        if (state.error) snackbarHost.showSnackbar(errorMessage)
-    }
-
     BackHandler {
         when {
             drawerState.isOpen -> scope.launch { drawerState.close() }
             state.reader != null -> actions.closeReader()
+            librarySearching -> librarySearching = false
             activeSetlistId != null -> activeSetlistId = null
         }
     }
@@ -147,7 +169,7 @@ fun SheetSetApp(
         return
     }
 
-    if (activeSetlist != null && windowLayout != WindowLayout.EXPANDED) {
+    if (selectedTab == 1 && activeSetlist != null && windowLayout != WindowLayout.EXPANDED) {
         SetlistDetail(
             setlist = activeSetlist,
             scores = state.catalog.scores,
@@ -168,7 +190,7 @@ fun SheetSetApp(
         },
         onSettings = actions.updateSettings,
         onLanguage = actions.selectLanguage,
-        onBackup = { backupLauncher.launch("SheetSet-Backup.zip") },
+        onBackup = { backupLauncher.launch("$BACKUP_FILE_BASENAME.zip") },
         onShareBackup = actions.shareBackup,
         onRestore = {
             restoreLauncher.launch(
@@ -192,7 +214,6 @@ fun SheetSetApp(
                     if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             },
-            snackbarHost = { SnackbarHost(snackbarHost) },
             bottomBar = {
                 if (windowLayout == WindowLayout.COMPACT) {
                     SheetNavigation(
@@ -228,17 +249,19 @@ fun SheetSetApp(
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
-                        LibraryScreen(
-                            scores = state.catalog.scores,
-                            onOpen = actions.openScore,
-                            onOpenBookmark = actions.openScoreAt,
-                            onRename = actions.renameScore,
-                            onDelete = actions.deleteScore,
-                            onLabels = actions.updateScoreLabels,
-                            searching = librarySearching,
-                            onSearchingChange = { librarySearching = it },
-                            modifier = Modifier.widthIn(max = 720.dp).fillMaxHeight(),
-                        )
+                        libraryState.SaveableStateProvider("library") {
+                            LibraryScreen(
+                                scores = state.catalog.scores,
+                                onOpen = actions.openScore,
+                                onOpenBookmark = actions.openScoreAt,
+                                onRename = actions.renameScore,
+                                onDelete = actions.deleteScore,
+                                onLabels = actions.updateScoreLabels,
+                                searching = librarySearching,
+                                onSearchingChange = { librarySearching = it },
+                                modifier = Modifier.widthIn(max = 720.dp).fillMaxHeight(),
+                            )
+                        }
                     }
                 } else if (windowLayout == WindowLayout.EXPANDED) {
                     SetlistsScreen(
@@ -259,6 +282,8 @@ fun SheetSetApp(
                             onBack = { activeSetlistId = null },
                             modifier = Modifier.weight(1f),
                             embedded = true,
+                            handleEditingBack = drawerState.currentValue == DrawerValue.Closed &&
+                                drawerState.targetValue == DrawerValue.Closed,
                         )
                     } else {
                         Box(Modifier.weight(1f).fillMaxHeight())
@@ -297,7 +322,7 @@ fun SheetSetApp(
             text = {
                 OutlinedTextField(
                     value = setlistName,
-                    onValueChange = { setlistName = it },
+                    onValueChange = { setlistName = it.take(MAX_TITLE_LENGTH) },
                     label = { Text(stringResource(R.string.setlist_name)) },
                     singleLine = true,
                 )
