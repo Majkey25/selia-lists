@@ -227,10 +227,16 @@ const parse = async (bytes) => {
     iccUrl: new URL("./vendor/iccs/", import.meta.url).href,
     cMapUrl: new URL("./vendor/cmaps/", import.meta.url).href,
     cMapPacked: true,
-    standardFontDataUrl: new URL("./vendor/standard_fonts/", import.meta.url).href,
+    standardFontDataUrl: new URL("./vendor/standard_fonts/", import.meta.url)
+      .href,
     wasmUrl: new URL("./vendor/wasm/", import.meta.url).href,
   });
-  try { return await task.promise; } catch (e) { await task.destroy(); throw e; }
+  try {
+    return await task.promise;
+  } catch (e) {
+    await task.destroy();
+    throw e;
+  }
 };
 async function addFiles(files) {
   let good = 0,
@@ -381,6 +387,7 @@ async function paint() {
     await rt.promise;
     p.cleanup();
     cv.hidden = false;
+    drawInk();
     $("song-name").textContent = d.name;
     $("counter").textContent =
       number +
@@ -418,6 +425,8 @@ $("prev").onclick = run(() => step(-1));
 $("next").onclick = run(() => step(1));
 $("close-read").onclick = run(async () => {
   if (busy) return;
+  document.body.classList.remove("stage");
+  $("stage").textContent = "Režim pódia";
   await loaded?.loadingTask.destroy();
   loaded = null;
   activeId = null;
@@ -525,3 +534,401 @@ try {
   );
   $("import").disabled = true;
 }
+
+function marks() {
+  return docs.find((d) => d.id === activeId)?.ink?.[number] || [];
+}
+function drawInk(lines = marks()) {
+  const svg = $("ink");
+  svg.replaceChildren();
+  for (const pts of lines) {
+    const p = document.createElementNS(svg.namespaceURI, "polyline");
+    p.setAttribute("points", pts.map((a) => a.join(",")).join(" "));
+    p.setAttribute("fill", "none");
+    p.setAttribute("stroke", "#bb4032");
+    p.setAttribute("stroke-width", "2.4");
+    p.setAttribute("vector-effect", "non-scaling-stroke");
+    p.setAttribute("stroke-linecap", "round");
+    p.setAttribute("stroke-linejoin", "round");
+    svg.append(p);
+  }
+}
+let stroke = null,
+  saving = false;
+async function setMarks(id, pg, lines) {
+  saving = true;
+  try {
+    await editRecord("scores", id, (s) => ({
+      ...s,
+      ink: { ...s.ink, [pg]: lines },
+    }));
+    const d = docs.find((x) => x.id === id);
+    if (d) d.ink = { ...d.ink, [pg]: lines };
+  } finally {
+    saving = false;
+    drawInk();
+  }
+}
+$("pen").onclick = () => {
+  const on = $("ink").classList.toggle("active");
+  $("pen").setAttribute("aria-pressed", String(on));
+};
+$("stage").onclick = () => {
+  const on = document.body.classList.toggle("stage");
+  $("stage").textContent = on ? "Opustit pódium" : "Režim pódia";
+  $("ink").classList.remove("active");
+  $("pen").setAttribute("aria-pressed", "false");
+};
+function point(e) {
+  const r = $("ink").getBoundingClientRect();
+  return [
+    [e.clientX - r.left, r.width],
+    [e.clientY - r.top, r.height],
+  ].map(([v, n]) => Math.max(0, Math.min(1000, Math.round((1000 * v) / n))));
+}
+$("ink").onpointerdown = (e) => {
+  if (busy || saving || stroke || !activeId || marks().length >= 400) return;
+  e.currentTarget.setPointerCapture(e.pointerId);
+  stroke = { id: activeId, pg: number, pid: e.pointerId, pts: [point(e)] };
+};
+$("ink").onpointermove = (e) => {
+  if (stroke?.pid !== e.pointerId || stroke.pts.length >= 2500) return;
+  stroke.pts.push(point(e));
+  drawInk([...marks(), stroke.pts]);
+};
+$("ink").onpointercancel = () => {
+  stroke = null;
+  drawInk();
+};
+$("ink").onpointerup = run(async (e) => {
+  if (stroke?.pid !== e.pointerId) return;
+  const s = stroke;
+  stroke = null;
+  if (s.id !== activeId || s.pg !== number) return;
+  s.pts.push(point(e));
+  await setMarks(s.id, s.pg, [...marks(), s.pts]);
+});
+$("undo").onclick = run(async () => {
+  if (!busy && !saving && marks().length)
+    await setMarks(activeId, number, marks().slice(0, -1));
+});
+function download(blob, name) {
+  const a = document.createElement("a"),
+    url = URL.createObjectURL(blob);
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+$("copy").onclick = run(async () => {
+  if (busy || !activeId) return;
+  const src = $("page"),
+    c = document.createElement("canvas");
+  c.width = src.width;
+  c.height = src.height;
+  const g = c.getContext("2d");
+  g.drawImage(src, 0, 0);
+  g.strokeStyle = "#bb4032";
+  g.lineWidth = (2.4 * c.width) / Math.max(1, $("ink").clientWidth);
+  g.lineCap = g.lineJoin = "round";
+  for (const pts of marks()) {
+    g.beginPath();
+    pts.forEach(([x, y], i) =>
+      g[i ? "lineTo" : "moveTo"]((x * c.width) / 1000, (y * c.height) / 1000),
+    );
+    g.stroke();
+  }
+  const name = docs.find((d) => d.id === activeId).name + "-" + number + ".png";
+  const blob = await new Promise((resolve) => c.toBlob(resolve));
+  if (blob) download(blob, name);
+});
+const budget = 48 * 1024 * 1024;
+function encode(blob) {
+  return new Promise((ok, no) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result.split(",")[1]);
+    r.onerror = no;
+    r.readAsDataURL(blob);
+  });
+}
+$("backup").onclick = run(async () => {
+  if (docs.reduce((n, d) => n + d.size, 0) > budget) throw Error("size");
+  const scores = [];
+  for (const d of docs) {
+    const f = await get("files", d.id);
+    scores.push({ ...d, pdf: await encode(f.blob) });
+  }
+  const b = new Blob(
+    [JSON.stringify({ format: "selia-lists-web-1", scores, sets })],
+    { type: "application/json" },
+  );
+  if (b.size > 80 * 1024 * 1024) throw Error("size");
+  download(b, "selia-lists-backup.json");
+});
+$("restore").onchange = run(async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  if (f.size > 80 * 1024 * 1024) throw Error("size");
+  const b = JSON.parse(await f.text());
+  if (
+    b.format !== "selia-lists-web-1" ||
+    !Array.isArray(b.scores) ||
+    !Array.isArray(b.sets) ||
+    b.scores.length > 1000 ||
+    b.sets.length > 5000
+  )
+    throw Error("format");
+  const ids = new Map(),
+    records = [],
+    groups = [];
+  let total = 0;
+  for (const s of b.scores) {
+    if (
+      typeof s.id !== "string" ||
+      ids.has(s.id) ||
+      typeof s.name !== "string" ||
+      typeof s.pdf !== "string"
+    )
+      throw Error("score");
+    const raw = atob(s.pdf);
+    total += raw.length;
+    if (total > budget || raw.length > MAX_PDF) throw Error("size");
+    const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0)),
+      blob = new Blob([bytes], { type: "application/pdf" }),
+      pdf = await parse(bytes),
+      pages = pdf.numPages;
+    await pdf.loadingTask.destroy();
+    if (pages < 1 || pages > 2000) throw Error("pages");
+    const id = crypto.randomUUID(),
+      notes = {},
+      ink = {};
+    ids.set(s.id, id);
+    for (const [p, n] of Object.entries(s.notes || {})) {
+      if (
+        !/^[1-9]\d*$/.test(p) ||
+        +p > pages ||
+        typeof n !== "string" ||
+        n.length > 4000
+      )
+        throw Error("note");
+      notes[p] = n;
+    }
+    for (const [p, lines] of Object.entries(s.ink || {})) {
+      if (
+        !/^[1-9]\d*$/.test(p) ||
+        +p > pages ||
+        !Array.isArray(lines) ||
+        lines.length > 400 ||
+        !lines.every(
+          (l) =>
+            Array.isArray(l) &&
+            l.length <= 2502 &&
+            l.every(
+              (pt) =>
+                Array.isArray(pt) &&
+                pt.length === 2 &&
+                pt.every((n) => Number.isFinite(n) && n >= 0 && n <= 1000),
+            ),
+        )
+      )
+        throw Error("ink");
+      ink[p] = lines;
+    }
+    records.push([
+      {
+        id,
+        name: s.name.slice(0, 160),
+        filename: pdfName(s.name) + ".pdf",
+        size: blob.size,
+        pages,
+        last: Math.min(
+          pages,
+          Math.max(1, Number.isInteger(s.last) ? s.last : 1),
+        ),
+        notes,
+        ink,
+      },
+      { id, blob },
+    ]);
+  }
+  for (const s of b.sets) {
+    if (
+      typeof s.name !== "string" ||
+      !Array.isArray(s.items) ||
+      s.items.length > 10000 ||
+      s.items.some((id) => !ids.has(id))
+    )
+      throw Error("set");
+    groups.push({
+      id: crypto.randomUUID(),
+      name: s.name.slice(0, 120),
+      items: s.items.map((id) => ids.get(id)),
+    });
+  }
+  await tx(["scores", "files", "sets"], "readwrite", (t) => {
+    for (const [s, f] of records) {
+      t.objectStore("scores").add(s);
+      t.objectStore("files").add(f);
+    }
+    for (const s of groups) t.objectStore("sets").add(s);
+  });
+  await refresh();
+  msg("Obnovená knihovna byla přidána.");
+});
+async function markedPDF() {
+  if (busy || saving || !activeId || !loaded) return;
+  if (loaded.numPages > 80) {
+    msg(
+      "Export označeného PDF podporuje nejvýše 80 stran. Původní PDF můžeš uložit celé.",
+    );
+    return;
+  }
+  busy = true;
+  buttons();
+  const source = loaded,
+    doc = docs.find((d) => d.id === activeId),
+    chunks = [],
+    loc = [0],
+    enc = new TextEncoder();
+  let offset = 0;
+  function write(value) {
+    const b = typeof value === "string" ? enc.encode(value) : value;
+    chunks.push(b);
+    offset += b.byteLength;
+    if (offset > 80 * 1024 * 1024) throw Error("Export přesáhl 80 MiB.");
+  }
+  function obj(i) {
+    loc[i] = offset;
+    write(i + " 0 obj\n");
+  }
+  try {
+    write("%PDF-1.4\n");
+    obj(1);
+    write("<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+    obj(2);
+    write(
+      "<< /Type /Pages /Count " +
+        source.numPages +
+        " /Kids [" +
+        Array.from(
+          { length: source.numPages },
+          (_, i) => 3 + i * 3 + " 0 R",
+        ).join(" ") +
+        "] >>\nendobj\n",
+    );
+    for (let n = 1; n <= source.numPages; n++) {
+      msg("Export PDF: " + n + " / " + source.numPages);
+      const page = await source.getPage(n),
+        v = page.getViewport({ scale: 1 });
+      if (
+        !Number.isFinite(v.width) ||
+        !Number.isFinite(v.height) ||
+        v.width <= 0 ||
+        v.height <= 0
+      )
+        throw Error("Neplatná stránka.");
+      const scale = Math.min(1.7, 1800 / Math.max(v.width, v.height)),
+        vp = page.getViewport({ scale });
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.ceil(vp.width));
+      c.height = Math.max(1, Math.ceil(vp.height));
+      const g = c.getContext("2d", { alpha: false });
+      await page.render({
+        canvas: c,
+        canvasContext: g,
+        viewport: vp,
+        background: "#ffffff",
+      }).promise;
+      g.strokeStyle = "#bb4032";
+      g.lineWidth = Math.max(1.3, c.width * 0.003);
+      g.lineJoin = g.lineCap = "round";
+      for (const pts of doc.ink?.[n] || []) {
+        g.beginPath();
+        pts.forEach(([x, y], i) =>
+          g[i ? "lineTo" : "moveTo"](
+            (x * c.width) / 1000,
+            (y * c.height) / 1000,
+          ),
+        );
+        g.stroke();
+      }
+      const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.93));
+      if (!blob) throw Error("Nelze uložit stránku.");
+      const img = new Uint8Array(await blob.arrayBuffer()),
+        i = 3 + (n - 1) * 3,
+        w = v.width.toFixed(3),
+        h = v.height.toFixed(3);
+      obj(i);
+      write(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " +
+          w +
+          " " +
+          h +
+          "] /Resources << /XObject << /I " +
+          (i + 1) +
+          " 0 R >> >> /Contents " +
+          (i + 2) +
+          " 0 R >>\nendobj\n",
+      );
+      obj(i + 1);
+      write(
+        "<< /Type /XObject /Subtype /Image /Width " +
+          c.width +
+          " /Height " +
+          c.height +
+          " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " +
+          img.byteLength +
+          " >>\nstream\n",
+      );
+      write(img);
+      write("\nendstream\nendobj\n");
+      const cmd = "q " + w + " 0 0 " + h + " 0 0 cm /I Do Q\n";
+      obj(i + 2);
+      write(
+        "<< /Length " +
+          cmd.length +
+          " >>\nstream\n" +
+          cmd +
+          "endstream\nendobj\n",
+      );
+      c.width = c.height = 1;
+      page.cleanup();
+    }
+    const xref = offset;
+    write("xref\n0 " + loc.length + "\n0000000000 65535 f \n");
+    for (let i = 1; i < loc.length; i++)
+      write(String(loc[i]).padStart(10, "0") + " 00000 n \n");
+    write(
+      "trailer\n<< /Size " +
+        loc.length +
+        " /Root 1 0 R >>\nstartxref\n" +
+        xref +
+        "\n%%EOF\n",
+    );
+    download(
+      new Blob(chunks, { type: "application/pdf" }),
+      doc.name + "-oznacene.pdf",
+    );
+    msg("Označená kopie PDF je připravená. Originál nebyl změněn.");
+  } catch (e) {
+    msg(
+      "Označené PDF se nepodařilo dokončit (limit 80 MiB). Originál zůstal beze změny.",
+    );
+  } finally {
+    busy = false;
+    buttons();
+  }
+}
+$("marked-pdf").onclick = run(markedPDF);
+document.querySelector(".paper").addEventListener("click", (e) => {
+  if (!document.body.classList.contains("stage")) return;
+  const r = e.currentTarget.getBoundingClientRect();
+  run(() => step(e.clientX < r.left + r.width * 0.4 ? -1 : 1))();
+});
+$("extras").addEventListener("focusout", (e) => {
+  if (e.relatedTarget && !$("extras").contains(e.relatedTarget))
+    $("extras").open = false;
+});
