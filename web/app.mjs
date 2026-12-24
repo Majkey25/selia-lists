@@ -381,6 +381,7 @@ async function paint() {
     await rt.promise;
     p.cleanup();
     cv.hidden = false;
+    drawInk();
     $("song-name").textContent = d.name;
     $("counter").textContent =
       number +
@@ -418,6 +419,8 @@ $("prev").onclick = run(() => step(-1));
 $("next").onclick = run(() => step(1));
 $("close-read").onclick = run(async () => {
   if (busy) return;
+  document.body.classList.remove('stage');
+  $('stage').textContent='Režim pódia';
   await loaded?.loadingTask.destroy();
   loaded = null;
   activeId = null;
@@ -525,3 +528,29 @@ try {
   );
   $("import").disabled = true;
 }
+
+function marks(){return docs.find(d=>d.id===activeId)?.ink?.[number]||[]}
+function drawInk(lines=marks()){
+  const svg=$('ink');svg.replaceChildren();
+  for(const pts of lines){const p=document.createElementNS(svg.namespaceURI,'polyline');p.setAttribute('points',pts.map(a=>a.join(',')).join(' '));p.setAttribute('fill','none');p.setAttribute('stroke','#bb4032');p.setAttribute('stroke-width','2.4');p.setAttribute('vector-effect','non-scaling-stroke');p.setAttribute('stroke-linecap','round');p.setAttribute('stroke-linejoin','round');svg.append(p)}
+}
+let stroke=null,saving=false;
+async function setMarks(id,pg,lines){saving=true;try{await editRecord('scores',id,s=>({...s,ink:{...s.ink,[pg]:lines}}));const d=docs.find(x=>x.id===id);if(d)d.ink={...d.ink,[pg]:lines};}finally{saving=false;drawInk()}}
+$('pen').onclick=()=>{const on=$('ink').classList.toggle('active');$('pen').setAttribute('aria-pressed',String(on))};
+$('stage').onclick=()=>{const on=document.body.classList.toggle('stage');$('stage').textContent=on?'Opustit pódium':'Režim pódia';$('ink').classList.remove('active');$('pen').setAttribute('aria-pressed','false')};
+function point(e){const r=$('ink').getBoundingClientRect();return [[e.clientX-r.left,r.width],[e.clientY-r.top,r.height]].map(([v,n])=>Math.max(0,Math.min(1000,Math.round(1000*v/n))))}
+$('ink').onpointerdown=e=>{if(busy||saving||stroke||!activeId||marks().length>=400)return;e.currentTarget.setPointerCapture(e.pointerId);stroke={id:activeId,pg:number,pid:e.pointerId,pts:[point(e)]}};
+$('ink').onpointermove=e=>{if(stroke?.pid!==e.pointerId||stroke.pts.length>=2500)return;stroke.pts.push(point(e));drawInk([...marks(),stroke.pts])};
+$('ink').onpointercancel=()=>{stroke=null;drawInk()};
+$('ink').onpointerup=run(async e=>{if(stroke?.pid!==e.pointerId)return;const s=stroke;stroke=null;if(s.id!==activeId||s.pg!==number)return;s.pts.push(point(e));await setMarks(s.id,s.pg,[...marks(),s.pts])});
+$('undo').onclick=run(async()=>{if(!busy&&!saving&&marks().length)await setMarks(activeId,number,marks().slice(0,-1))});
+function download(blob,name){const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
+$('copy').onclick=run(async()=>{if(busy||!activeId)return;const src=$('page'),c=document.createElement('canvas');c.width=src.width;c.height=src.height;const g=c.getContext('2d');g.drawImage(src,0,0);g.strokeStyle='#bb4032';g.lineWidth=2.4*c.width/Math.max(1,$('ink').clientWidth);g.lineCap=g.lineJoin='round';for(const pts of marks()){g.beginPath();pts.forEach(([x,y],i)=>g[i?'lineTo':'moveTo'](x*c.width/1000,y*c.height/1000));g.stroke()}const name=docs.find(d=>d.id===activeId).name+'-'+number+'.png';const blob=await new Promise(resolve=>c.toBlob(resolve));if(blob)download(blob,name)});
+const budget=48*1024*1024;
+function encode(blob){return new Promise((ok,no)=>{const r=new FileReader;r.onload=()=>ok(r.result.split(',')[1]);r.onerror=no;r.readAsDataURL(blob)})}
+$('backup').onclick=run(async()=>{if(docs.reduce((n,d)=>n+d.size,0)>budget)throw Error('size');const scores=[];for(const d of docs){const f=await get('files',d.id);scores.push({...d,pdf:await encode(f.blob)})}const b=new Blob([JSON.stringify({format:'selia-lists-web-1',scores,sets})],{type:'application/json'});if(b.size>80*1024*1024)throw Error('size');download(b,'selia-lists-backup.json')});
+$('restore').onchange=run(async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(f.size>80*1024*1024)throw Error('size');const b=JSON.parse(await f.text());if(b.format!=='selia-lists-web-1'||!Array.isArray(b.scores)||!Array.isArray(b.sets)||b.scores.length>1000||b.sets.length>5000)throw Error('format');
+const ids=new Map,records=[],groups=[];let total=0;for(const s of b.scores){if(typeof s.id!=='string'||ids.has(s.id)||typeof s.name!=='string'||typeof s.pdf!=='string')throw Error('score');const raw=atob(s.pdf);total+=raw.length;if(total>budget||raw.length>MAX_PDF)throw Error('size');const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0)),blob=new Blob([bytes],{type:'application/pdf'}),pdf=await parse(bytes),pages=pdf.numPages;await pdf.loadingTask.destroy();if(pages<1||pages>2000)throw Error('pages');const id=crypto.randomUUID(),notes={},ink={};ids.set(s.id,id);for(const [p,n] of Object.entries(s.notes||{})){if(!/^[1-9]\d*$/.test(p)||+p>pages||typeof n!=='string'||n.length>4000)throw Error('note');notes[p]=n}
+for(const [p,lines] of Object.entries(s.ink||{})){if(!/^[1-9]\d*$/.test(p)||+p>pages||!Array.isArray(lines)||lines.length>400||!lines.every(l=>Array.isArray(l)&&l.length<=2502&&l.every(pt=>Array.isArray(pt)&&pt.length===2&&pt.every(n=>Number.isFinite(n)&&n>=0&&n<=1000))))throw Error('ink');ink[p]=lines}
+records.push([{id,name:s.name.slice(0,160),filename:pdfName(s.name)+'.pdf',size:blob.size,pages,last:Math.min(pages,Math.max(1,Number.isInteger(s.last)?s.last:1)),notes,ink},{id,blob}])}
+for(const s of b.sets){if(typeof s.name!=='string'||!Array.isArray(s.items)||s.items.length>10000||s.items.some(id=>!ids.has(id)))throw Error('set');groups.push({id:crypto.randomUUID(),name:s.name.slice(0,120),items:s.items.map(id=>ids.get(id))})}await tx(['scores','files','sets'],'readwrite',t=>{for(const [s,f] of records){t.objectStore('scores').add(s);t.objectStore('files').add(f)}for(const s of groups)t.objectStore('sets').add(s)});await refresh();msg('Obnovená knihovna byla přidána.');});
