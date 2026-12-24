@@ -34,6 +34,7 @@ def main():
             p.locator('#pen').click();box=p.locator('#ink').bounding_box()
             p.mouse.move(box['x']+20,box['y']+25);p.mouse.down();p.mouse.move(box['x']+88,box['y']+42,steps=6);p.mouse.up()
             expect(p.locator('#ink polyline')).to_have_count(1)
+            p.locator('#extras summary').click()
             with p.expect_download() as marked:p.locator('#copy').click()
             assert marked.value.suggested_filename.endswith('.png')
             with p.expect_download() as markedpdf:p.locator('#marked-pdf').click()
@@ -48,11 +49,12 @@ def main():
             p.locator('#stage').click();expect(p.locator('#stage')).to_have_text('Opustit pódium')
             p.locator('#stage').click()
             p.locator('#next').click();expect(p.locator('#counter')).to_have_text('2 / 2 · skladba 1/2')
-            p.locator('#notebtn').click();p.locator('#note').fill('Practice this transition');p.locator('#save-note').click()
+            p.locator('#extras').evaluate('(e)=>e.open=true');p.locator('#notebtn').click();p.locator('#note').fill('Practice this transition');p.locator('#save-note').click()
             expect(p.locator('#message')).to_contain_text('uložena')
             p.keyboard.press('PageDown');expect(p.locator('#song-name')).to_have_text('Bridge');expect(p.locator('#next')).to_be_disabled()
             p.keyboard.press('PageUp');expect(p.locator('#counter')).to_have_text('2 / 2 · skladba 1/2')
-            p.locator('#notebtn').click();expect(p.locator('#note')).to_have_value('Practice this transition')
+            p.locator('#extras').evaluate('(e)=>e.open=true');p.locator('#notebtn').click();expect(p.locator('#note')).to_have_value('Practice this transition')
+            p.locator('#extras').evaluate('(e)=>e.open=true')
             with p.expect_download() as download: p.locator('#export').click()
             assert download.value.suggested_filename=='Atlas.pdf' and Path(download.value.path()).read_bytes()==atlas['buffer']
             ctx.set_offline(True);p.reload();expect(p.locator('#library')).to_contain_text('Atlas')
@@ -66,10 +68,11 @@ def main():
             expect(p.locator('#library .row')).to_have_count(4)
             p.set_viewport_size({'width':1024,'height':768})
             p.locator('#library .row').first.get_by_text('Číst',exact=True).click()
-            expect(p.locator('#counter')).to_have_text('2 / 2');expect(p.locator('#close-read')).to_be_enabled();p.wait_for_timeout(400);expect(p.locator('#close-read')).to_be_enabled();p.locator('#jump').fill('1');p.locator('#go').click()
+            expect(p.locator('#counter')).to_have_text('2 / 2');expect(p.locator('#close-read')).to_be_enabled();p.wait_for_timeout(400);expect(p.locator('#close-read')).to_be_enabled();p.locator('#extras').evaluate('(e)=>e.open=true');p.locator('#jump').fill('1');p.locator('#go').click()
             expect(p.locator('#ink polyline')).to_have_count(1)
             assert not errors, errors
             b.close();print('Passed: local import, setlist, PDF render, page turns, notes, original download, offline reload and resume.')
     finally: server.shutdown()
 if __name__=='__main__':main()
+
 
