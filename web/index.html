@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#183c37" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' blob: data:; connect-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
+    <link rel="icon" href="./icon.svg" />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./app.mjs"></script>
+    <title>Selia Lists · Knihovna</title>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="./"><span class="mark">S</span> Selia Lists</a
+      ><span id="status">Místní knihovna</span>
+    </header>
+    <main>
+      <section id="home">
+        <div class="title">
+          <div>
+            <h1>Knihovna</h1>
+            <p>Noty a setlisty pro tvoje zkoušky a koncerty.</p>
+          </div>
+          <label class="primary file"
+            >＋ Přidat PDF<input
+              id="import"
+              type="file"
+              accept=".pdf,application/pdf"
+              multiple
+          /></label>
+        </div>
+        <nav aria-label="Knihovna">
+          <button id="scores-tab" aria-pressed="true">Noty</button
+          ><button id="sets-tab" aria-pressed="false">Setlisty</button>
+        </nav>
+        <section id="scores">
+          <div class="sub">
+            <h2>Moje noty</h2>
+            <input
+              id="filter"
+              type="search"
+              aria-label="Vyhledat noty"
+              placeholder="Hledat název…"
+            />
+          </div>
+          <div id="library"></div>
+        </section>
+        <section id="sets" hidden>
+          <div class="sub"><h2>Moje setlisty</h2></div>
+          <form id="new-set">
+            <input
+              name="name"
+              aria-label="Název setlistu"
+              maxlength="120"
+              placeholder="Název setlistu"
+              required
+            /><button>Vytvořit</button>
+          </form>
+          <div id="set-list"></div>
+        </section>
+      </section>
+      <section id="editor" hidden>
+        <button class="back" id="close-edit">← Setlisty</button>
+        <div class="title">
+          <div>
+            <h1 id="set-name"></h1>
+            <p>Pořadí skladeb pro vystoupení.</p>
+          </div>
+          <button class="primary" id="play">Otevřít setlist</button>
+        </div>
+        <form id="add-score">
+          <select id="score-choice" aria-label="Vybrat skladbu"></select
+          ><button>Přidat skladbu</button>
+        </form>
+        <div id="tracks"></div>
+      </section>
+      <section id="reader" hidden>
+        <button id="close-read" class="back">← Zpět</button>
+        <div class="sub">
+          <h2 id="song-name"></h2>
+          <button id="export" title="Uložit nezměněný původní PDF">
+            Uložit PDF
+          </button>
+        </div>
+        <div class="controls">
+          <button id="prev">← Zpět</button
+          ><output id="counter" aria-live="polite"></output
+          ><button id="next">Dále →</button>
+        </div>
+        <div class="page-jump">
+          <label
+            >Stránka
+            <input
+              id="jump"
+              type="number"
+              min="1"
+              step="1"
+              inputmode="numeric" /></label
+          ><button id="go">Přejít</button
+          ><button id="notebtn">Poznámka ke stránce</button>
+        </div>
+        <div id="notes" hidden>
+          <label for="note">Moje poznámka</label
+          ><textarea id="note" rows="3" maxlength="4000"></textarea
+          ><button id="save-note">Uložit poznámku</button>
+        </div>
+        <canvas id="page" aria-label="Stránka not"></canvas>
+      </section>
+      <p id="message" role="status" aria-live="polite"></p>
+      <footer>
+        Selia Lists · Webová verze <span>PDF se neodesílají na server.</span>
+      </footer>
+    </main>
+  </body>
+</html>
