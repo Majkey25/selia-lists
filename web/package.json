@@ -1,0 +1,13 @@
+{
+  "dependencies": {
+    "pdfjs-dist": "6.5.438"
+  },
+  "name": "selia-lists-web",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test.mjs"
+  }
+}
