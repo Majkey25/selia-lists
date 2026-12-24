@@ -53,7 +53,7 @@
               placeholder="Hledat název…"
             />
           </div>
-          <div id="library"></div>
+          <div id="library"></div><details class="safe"><summary>Záloha knihovny</summary><p>Uloží PDF, tahy, poznámky a setlisty do místního souboru. Obnova přidá kopie bez přepsání knihovny.</p><button id="backup">Uložit zálohu</button><label class="file">Načíst zálohu<input id="restore" type="file" accept=".json"></label></details>
         </section>
         <section id="sets" hidden>
           <div class="sub"><h2>Moje setlisty</h2></div>
@@ -114,7 +114,7 @@
           ><textarea id="note" rows="3" maxlength="4000"></textarea
           ><button id="save-note">Uložit poznámku</button>
         </div>
-        <canvas id="page" aria-label="Stránka not"></canvas>
+        <div class="desk"><button id="stage">Režim pódia</button><button id="pen" aria-pressed="false">Pero</button><button id="undo">Zpět tah</button><button id="copy">Uložit označenou stránku PNG</button></div><div class="paper"><svg id="ink" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-label="Rukopis na stránce"></svg><canvas id="page" aria-label="Stránka not"></canvas></div>
       </section>
       <p id="message" role="status" aria-live="polite"></p>
       <footer>
