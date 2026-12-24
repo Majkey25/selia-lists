@@ -53,7 +53,18 @@
               placeholder="Hledat název…"
             />
           </div>
-          <div id="library"></div><details class="safe"><summary>Záloha knihovny</summary><p>Uloží PDF, tahy, poznámky a setlisty do místního souboru. Obnova přidá kopie bez přepsání knihovny.</p><button id="backup">Uložit zálohu</button><label class="file">Načíst zálohu<input id="restore" type="file" accept=".json"></label></details>
+          <div id="library"></div>
+          <details class="safe">
+            <summary>Záloha knihovny</summary>
+            <p>
+              Uloží PDF, tahy, poznámky a setlisty do místního souboru. Obnova
+              přidá kopie bez přepsání knihovny.
+            </p>
+            <button id="backup">Uložit zálohu</button
+            ><label class="file"
+              >Načíst zálohu<input id="restore" type="file" accept=".json"
+            /></label>
+          </details>
         </section>
         <section id="sets" hidden>
           <div class="sub"><h2>Moje setlisty</h2></div>
@@ -85,36 +96,56 @@
         <div id="tracks"></div>
       </section>
       <section id="reader" hidden>
-        <button id="close-read" class="back">← Zpět</button>
-        <div class="sub">
-          <h2 id="song-name"></h2>
-          <button id="export" title="Uložit nezměněný původní PDF">
-            Uložit PDF
+        <div class="reader-head">
+          <button id="close-read" class="back" aria-label="Zavřít čtečku">
+            ←
           </button>
+          <h2 id="song-name"></h2>
+          <button id="stage">Režim pódia</button>
         </div>
         <div class="controls">
           <button id="prev">← Zpět</button
           ><output id="counter" aria-live="polite"></output
           ><button id="next">Dále →</button>
         </div>
-        <div class="page-jump">
-          <label
-            >Stránka
-            <input
-              id="jump"
-              type="number"
-              min="1"
-              step="1"
-              inputmode="numeric" /></label
-          ><button id="go">Přejít</button
-          ><button id="notebtn">Poznámka ke stránce</button>
+        <div class="toolrow">
+          <button id="pen" aria-pressed="false">Pero</button
+          ><button id="undo">Zpět tah</button>
+          <details id="extras">
+            <summary>Nástroje</summary>
+            <div class="panel">
+              <div class="page-jump">
+                <label
+                  >Stránka
+                  <input
+                    id="jump"
+                    type="number"
+                    min="1"
+                    step="1"
+                    inputmode="numeric" /></label
+                ><button id="go">Přejít</button
+                ><button id="notebtn">Poznámka ke stránce</button>
+              </div>
+              <div id="notes" hidden>
+                <label for="note">Moje poznámka</label
+                ><textarea id="note" rows="3" maxlength="4000"></textarea
+                ><button id="save-note">Uložit poznámku</button>
+              </div>
+              <button id="export">Uložit originál PDF</button
+              ><button id="marked-pdf">Export PDF s kresbou</button
+              ><button id="copy">Uložit stránku PNG</button>
+            </div>
+          </details>
         </div>
-        <div id="notes" hidden>
-          <label for="note">Moje poznámka</label
-          ><textarea id="note" rows="3" maxlength="4000"></textarea
-          ><button id="save-note">Uložit poznámku</button>
+        <div class="paper">
+          <svg
+            id="ink"
+            viewBox="0 0 1000 1000"
+            preserveAspectRatio="none"
+            aria-label="Rukopis na stránce"
+          ></svg
+          ><canvas id="page" aria-label="Stránka not"></canvas>
         </div>
-        <div class="desk"><button id="stage">Režim pódia</button><button id="pen" aria-pressed="false">Pero</button><button id="undo">Zpět tah</button><button id="marked-pdf">Export PDF s kresbou</button><button id="copy">Uložit označenou stránku PNG</button></div><div class="paper"><svg id="ink" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-label="Rukopis na stránce"></svg><canvas id="page" aria-label="Stránka not"></canvas></div>
       </section>
       <p id="message" role="status" aria-live="polite"></p>
       <footer>
@@ -122,10 +153,30 @@
       </footer>
       <details>
         <summary>Soukromí webové aplikace</summary>
-        <p>Webová čtečka používá JavaScript. Vybraná PDF, setlisty, pozice čtení a poznámky ukládá do místní databáze v tomto prohlížeči. Neodesílá je autorovi ani na GitHub. Nepoužívá účet, analytiku ani reklamy.</p>
-        <p>GitHub Pages při načítání souborů aplikace dostává běžné údaje webového požadavku, například IP adresu, nikoli obsah importovaných PDF. Pro práci bez internetu se soubory čtečky ukládají do mezipaměti zařízení.</p>
-        <p>PDF můžeš odebrat v knihovně. Vymazáním dat tohoto webu v prohlížeči odstraníš celou místní knihovnu; původní a exportované soubory v zařízení zůstanou. Export PDF neobsahuje poznámky. Ponech si zálohy původních PDF.</p>
-        <p><a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noreferrer">Soukromí hostingu GitHub</a></p>
+        <p>
+          Webová čtečka používá JavaScript. Vybraná PDF, setlisty, pozice čtení
+          a poznámky ukládá do místní databáze v tomto prohlížeči. Neodesílá je
+          autorovi ani na GitHub. Nepoužívá účet, analytiku ani reklamy.
+        </p>
+        <p>
+          GitHub Pages při načítání souborů aplikace dostává běžné údaje
+          webového požadavku, například IP adresu, nikoli obsah importovaných
+          PDF. Pro práci bez internetu se soubory čtečky ukládají do mezipaměti
+          zařízení.
+        </p>
+        <p>
+          PDF můžeš odebrat v knihovně. Vymazáním dat tohoto webu v prohlížeči
+          odstraníš celou místní knihovnu; původní a exportované soubory v
+          zařízení zůstanou. Export PDF neobsahuje poznámky. Ponech si zálohy
+          původních PDF.
+        </p>
+        <p>
+          <a
+            href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement"
+            rel="noreferrer"
+            >Soukromí hostingu GitHub</a
+          >
+        </p>
       </details>
     </main>
   </body>
