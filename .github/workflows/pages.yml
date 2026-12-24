@@ -52,7 +52,6 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: ${{ runner.temp }}/selia-lists-pages
-          include-hidden-files: true
 
   deploy:
     needs: build
