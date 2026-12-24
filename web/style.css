@@ -435,3 +435,8 @@ button:disabled {
 .stage .controls {
   position: static;
 }
+
+/* Keep the whole display dark and status text legible on stage. */
+body.stage { min-height: 100vh; min-height: 100dvh; }
+.stage #message { color: #deebdd; }
+.stage #message:empty { display: none; }
