@@ -9,7 +9,7 @@ npm test
 npm run build
 python3 -m http.server 8000 --directory dist
 ```
-Open http://localhost:8000. For a phone, serve **all of dist/** over HTTPS (any subdirectory, using a trailing slash). No external scripts, fonts, trackers or runtime API. No deployment or Pages settings are changed by this branch. Use a dedicated origin for data isolation. In Safari use Share → Add to Home Screen → Open as Web App. Wait for **Připraveno offline** before disconnecting. Offline installation downloads the local PDF renderer, character maps and codecs.
+Open http://localhost:8000. For a phone, serve **all of dist/** over HTTPS (any subdirectory, using a trailing slash). No external scripts, fonts, trackers or runtime API. The existing Pages pipeline keeps the original website and serves this app at [its own path](https://majkey25.github.io/selia-lists/app/). The worker is scoped to that path; paths are not separate security origins. Use a dedicated origin for stronger storage isolation in independent hosting. In Safari use Share → Add to Home Screen → Open as Web App. Wait for **Připraveno offline** before disconnecting. Offline installation downloads the local PDF renderer, character maps and codecs.
  
 ## Supported
 - Multi-file PDF import (up to 32 MiB/2,000 pages each), parsing with PDF.js before storing the original file in IndexedDB. Password-protected PDFs are not supported. Search and remove scores.
