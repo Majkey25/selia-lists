@@ -43,7 +43,7 @@ SeliaLists requires Android 9 or newer.
 
 ## Build
 
-Requirements: JDK 17 and Android SDK 36.
+Requirements: JDK 17 and Android SDK 37.
 
 ```powershell
 .\gradlew.bat testDebugUnitTest lintDebug assembleDebug --no-daemon --console=plain
