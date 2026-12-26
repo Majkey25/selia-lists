@@ -1,6 +1,6 @@
 # Google Play Console publication worksheet
 
-Use these answers for the CodaCue `1.1.1` AAB after artifact verification. Re-audit the artifact if the manifest, dependencies, external links, or data handling change.
+Use these answers for the CodaCue `1.1.3` AAB after artifact verification. Re-audit the artifact if the manifest, dependencies, external links, or data handling change.
 
 ## Distribution channels
 
@@ -14,8 +14,8 @@ Build a signed GitHub installation APK separately with `:app:assembleRelease -Pd
 |---|---|
 | App name | `CodaCue` |
 | Package | `com.majkeylab.sheetset` |
-| Version code | `38` |
-| Version name | `1.1.1` |
+| Version code | `40` |
+| Version name | `1.1.3` |
 | Default language | English (United States) |
 | App or game | App |
 | Category | Music & Audio |
