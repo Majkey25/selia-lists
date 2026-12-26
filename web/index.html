@@ -17,35 +17,45 @@
     <link rel="icon" href="./icon.svg" />
     <link rel="stylesheet" href="./style.css" />
     <script type="module" src="./app.mjs"></script>
-    <title>Selia Lists · Knihovna</title>
+    <meta name="referrer" content="no-referrer" />
+    <title>SeliaLists · Knihovna not</title>
   </head>
   <body>
     <header>
-      <a class="brand" href="./"><span class="mark">S</span> Selia Lists</a
-      ><span id="status">Místní knihovna</span>
+      <a class="brand" href="../" target="_blank" rel="noopener"><span class="mark" aria-hidden="true">S</span>SeliaLists</a>
+      <a href="../privacy.html#web" target="_blank" rel="noopener">Soukromí</a>
     </header>
     <main>
       <section id="home">
         <div class="title">
           <div>
-            <h1>Knihovna</h1>
-            <p>Noty a setlisty pro tvoje zkoušky a koncerty.</p>
+            <h1>Knihovna not</h1>
+            <p id="status">Čtečka pro iPhone, iPad a počítač</p>
           </div>
-          <label class="primary file"
-            >＋ Přidat PDF<input
+        </div>
+        <div class="sources">
+          <label class="primary file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h9l5 5v13H5zM14 3v6h5M9 15h6m-3-3v6"/></svg>Přidat PDF<input
               id="import"
               type="file"
               accept=".pdf,application/pdf"
               multiple
           /></label>
+          <label class="file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h5l2-3h6l2 3h5v13H2z"/><circle cx="12" cy="13" r="4"/></svg>Vyfotit<input type="file" id="camera" accept="image/*" capture="environment" /></label>
+          <label class="file"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m3 18 5-4 3 2 5-6 5 6"/></svg>Fotky<input type="file" id="gallery" accept="image/*" multiple /></label>
         </div>
+        <p class="memory">Noty zůstanou jen v otevřené kartě. Před zavřením nebo obnovením stránky si ulož knihovnu do Souborů.</p>
+        <div class="local">
+          <button id="backup" disabled>Uložit knihovnu</button>
+          <label class="file">Načíst knihovnu<input id="restore" type="file" accept=".json,application/json" /></label>
+        </div>
+        <p id="message" role="status" aria-live="polite"></p>
         <nav aria-label="Knihovna">
           <button id="scores-tab" aria-pressed="true">Noty</button
           ><button id="sets-tab" aria-pressed="false">Setlisty</button>
         </nav>
         <section id="scores">
           <div class="sub">
-            <h2>Moje noty</h2>
+            <h2 id="count">Moje noty</h2>
             <input
               id="filter"
               type="search"
@@ -54,17 +64,6 @@
             />
           </div>
           <div id="library"></div>
-          <details class="safe">
-            <summary>Záloha knihovny</summary>
-            <p>
-              Uloží PDF, tahy, poznámky a setlisty do místního souboru. Obnova
-              přidá kopie bez přepsání knihovny.
-            </p>
-            <button id="backup">Uložit zálohu</button
-            ><label class="file"
-              >Načíst zálohu<input id="restore" type="file" accept=".json"
-            /></label>
-          </details>
         </section>
         <section id="sets" hidden>
           <div class="sub"><h2>Moje setlisty</h2></div>
@@ -79,6 +78,13 @@
           </form>
           <div id="set-list"></div>
         </section>
+        <details class="safe">
+          <summary>Ukládání a starší knihovna</summary>
+          <p>Soubor JSON obsahuje tvoje PDF, kresby, poznámky, polohu čtení a setlisty bez šifrování. Ulož ho do soukromé složky. Načtení přidá kopie. Původní soubory nezmění.</p>
+          <p>Starší verze ukládala knihovnu do prohlížeče na doméně majkey25.github.io. Můžeš si ji načíst a zálohovat. Smazání starších dat se týká jen této čtečky.</p>
+          <button id="legacy">Načíst starší data</button>
+          <button id="forget">Smazat starší data</button>
+        </details>
       </section>
       <section id="editor" hidden>
         <button class="back" id="close-edit">← Setlisty</button>
@@ -108,6 +114,7 @@
           ><output id="counter" aria-live="polite"></output
           ><button id="next">Dále →</button>
         </div>
+        <label id="track-jump" hidden>Skladba v setlistu <select id="track"></select></label>
         <div class="toolrow">
           <button id="pen" aria-pressed="false">Pero</button
           ><button id="undo">Zpět tah</button>
@@ -147,16 +154,15 @@
           ><canvas id="page" aria-label="Stránka not"></canvas>
         </div>
       </section>
-      <p id="message" role="status" aria-live="polite"></p>
       <footer>
-        Selia Lists · Webová verze <span>PDF se neodesílají na server.</span>
+        <a href="../privacy.html#web" target="_blank" rel="noopener">Soukromí</a>
+        <a href="../legal.html" target="_blank" rel="noopener">Licence a podmínky</a>
+        <a href="../#apple" target="_blank" rel="noopener">Jak přidat na plochu</a>
       </footer>
       <details>
-        <summary>Soukromí webové aplikace</summary>
+        <summary>Jak čtečka pracuje se soubory</summary>
         <p>
-          Webová čtečka používá JavaScript. Vybraná PDF, setlisty, pozice čtení
-          a poznámky ukládá do místní databáze v tomto prohlížeči. Neodesílá je
-          autorovi ani na GitHub. Nepoužívá účet, analytiku ani reklamy.
+          Vybraná PDF, fotky a poznámky zpracuje čtečka v této kartě. Až 12 fotek spojí do jednoho PDF v pořadí výběru. Čtečka nic z toho neodesílá autorovi ani na GitHub. Nepoužívá účet, analytiku ani reklamy.
         </p>
         <p>
           GitHub Pages při načítání souborů aplikace dostává běžné údaje
@@ -165,10 +171,7 @@
           zařízení.
         </p>
         <p>
-          PDF můžeš odebrat v knihovně. Vymazáním dat tohoto webu v prohlížeči
-          odstraníš celou místní knihovnu; původní a exportované soubory v
-          zařízení zůstanou. Export PDF neobsahuje poznámky. Ponech si zálohy
-          původních PDF.
+          Vymazáním dat webu odstraníš i offline čtečku. Původní a exportované soubory v zařízení zůstanou. Export PDF s kresbou neobsahuje textové poznámky. Vlastní soubory může tvůj poskytovatel úložiště synchronizovat podle nastavení zařízení.
         </p>
         <p>
           <a

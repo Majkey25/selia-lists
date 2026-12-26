@@ -18,6 +18,9 @@ try {
   for (const f of [
     "index.html",
     "app.mjs",
+    "photos.mjs",
+    "pages.mjs",
+    "legacy.mjs",
     "core.mjs",
     "style.css",
     "manifest.webmanifest",
@@ -35,6 +38,7 @@ try {
   for (const dir of ["cmaps", "standard_fonts", "iccs", "wasm"])
     await cp(join(lib, dir), join(out, "vendor", dir), { recursive: true });
   await cp(join(lib, "LICENSE"), join(out, "vendor/LICENSE"));
+  await cp(join(root, "../LICENSE"), join(out, "LICENSE.txt"));
   async function walk(dir) {
     let list = [];
     for (const e of (await readdir(dir, { withFileTypes: true })).sort(

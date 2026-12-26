@@ -1,10 +1,11 @@
-"""Optional end-to-end smoke test: pip install playwright reportlab; set CHROMIUM if needed."""
+"""End-to-end smoke test for the built web app. Uses only synthetic files."""
 import io, os, threading
 from functools import partial
 from pathlib import Path
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from playwright.sync_api import sync_playwright,expect
 from reportlab.pdfgen import canvas
+from PIL import Image
 BASE=Path(__file__).resolve().parent
 class Quiet(SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
@@ -14,15 +15,28 @@ def sample(name,count):
         c.drawString(40,700,f'Synthetic document {name} - {n+1}'); c.showPage()
     c.save()
     return {'name':name+'.pdf','mimeType':'application/pdf','buffer':b.getvalue()}
+def picture(color):
+    b=io.BytesIO()
+    Image.new("RGB",(500,760),color).save(b,"JPEG")
+    return {'name':color+'.jpg','mimeType':'image/jpeg','buffer':b.getvalue()}
 def main():
     server=ThreadingHTTPServer(('127.0.0.1',0),partial(Quiet,directory=str(BASE/'dist')))
     threading.Thread(target=server.serve_forever,daemon=True).start()
     try:
         with sync_playwright() as pw:
-            b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM') or None,args=['--no-sandbox'])
-            ctx=b.new_context(viewport={'width':390,'height':844});p=ctx.new_page();errors=[];p.on('pageerror',lambda e: errors.append(str(e)))
+            b=pw.webkit.launch() if os.environ.get('WEBKIT') else pw.chromium.launch(executable_path=os.environ.get('CHROMIUM') or None)
+            ctx=b.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
+            p=ctx.new_page();errors=[];p.on('pageerror',lambda e: errors.append(str(e)))
+            p.set_default_timeout(30000)
+            expect.set_options(timeout=30000)
+            requests=[]
+            p.on("request", lambda r: requests.append((r.method,r.url)))
             p.goto('http://127.0.0.1:'+str(server.server_port)+'/')
             expect(p.locator('#status')).to_have_text('Připraveno offline',timeout=45000)
+            p.locator('#import').set_input_files({'name':'Broken.pdf','mimeType':'application/pdf','buffer':b'broken'})
+            expect(p.locator('#message')).to_contain_text('Broken.pdf')
+            p.locator('#gallery').set_input_files({'name':'Broken.png','mimeType':'image/png','buffer':b'broken'})
+            expect(p.locator('#message')).to_contain_text('Fotky nejdou')
             atlas=sample('Atlas',2); p.locator('#import').set_input_files([atlas,sample('Bridge',1)])
             expect(p.locator('#message')).to_have_text('Přidáno: 2.',timeout=30000)
             p.locator('#sets-tab').click(); p.get_by_role('textbox',name='Název setlistu').fill('Rehearsal')
@@ -30,7 +44,11 @@ def main():
             for title in ['Atlas','Bridge']:
                 p.locator('#score-choice').select_option(label=title);p.locator('#add-score button').click()
                 expect(p.locator('#tracks')).to_contain_text(title)
-            p.locator('#play').click();expect(p.locator('#page')).to_be_visible(timeout=20000);expect(p.locator('#counter')).to_have_text('1 / 2 · skladba 1/2')
+            p.locator('#play').click();expect(p.locator('#counter')).to_have_text('1 / 2 · skladba 1/2')
+            p.locator("#track").select_option("1")
+            expect(p.locator('#song-name')).to_have_text("Bridge")
+            p.locator("#track").select_option("0")
+            expect(p.locator('#counter')).to_have_text('1 / 2 · skladba 1/2')
             p.locator('#pen').click();box=p.locator('#ink').bounding_box()
             p.mouse.move(box['x']+20,box['y']+25);p.mouse.down();p.mouse.move(box['x']+88,box['y']+42,steps=6);p.mouse.up()
             expect(p.locator('#ink polyline')).to_have_count(1)
@@ -38,8 +56,8 @@ def main():
             with p.expect_download() as marked:p.locator('#copy').click()
             assert marked.value.suggested_filename.endswith('.png')
             with p.expect_download() as markedpdf:p.locator('#marked-pdf').click()
-            import fitz
-            pdf=fitz.open(markedpdf.value.path())
+            import pymupdf
+            pdf=pymupdf.open(markedpdf.value.path())
             assert len(pdf)==2 and pdf[0].get_images()
             pix=pdf[0].get_pixmap(); raw=pix.samples
             assert any(raw[i]>110 and raw[i+1]<110 and raw[i+2]<110 and raw[i]-raw[i+1]>60 for i in range(0,len(raw)-2,3))
@@ -49,7 +67,14 @@ def main():
             p.locator('#stage').click();expect(p.locator('#stage')).to_have_text('Opustit pódium')
             p.locator('#stage').click()
             p.locator('#next').click();expect(p.locator('#counter')).to_have_text('2 / 2 · skladba 1/2')
-            p.locator('#extras').evaluate('(e)=>e.open=true');p.locator('#notebtn').click();p.locator('#note').fill('Practice this transition');p.locator('#save-note').click()
+            p.locator('#extras').evaluate('(e)=>e.open=true')
+            p.locator('#notebtn').click()
+            p.locator('#note').fill('Practice this transition')
+            p.set_viewport_size({'width':480,'height':610})
+            p.wait_for_function("document.querySelector('#page').style.width === document.querySelector('#reader').clientWidth+'px'")
+            expect(p.locator('#note')).to_be_visible()
+            expect(p.locator('#note')).to_have_value('Practice this transition')
+            p.locator('#save-note').click()
             expect(p.locator('#message')).to_contain_text('uložena')
             p.keyboard.press('PageDown');expect(p.locator('#song-name')).to_have_text('Bridge');expect(p.locator('#next')).to_be_disabled()
             p.keyboard.press('PageUp');expect(p.locator('#counter')).to_have_text('2 / 2 · skladba 1/2')
@@ -57,12 +82,18 @@ def main():
             p.locator('#extras').evaluate('(e)=>e.open=true')
             with p.expect_download() as download: p.locator('#export').click()
             assert download.value.suggested_filename=='Atlas.pdf' and Path(download.value.path()).read_bytes()==atlas['buffer']
-            ctx.set_offline(True);p.reload();expect(p.locator('#library')).to_contain_text('Atlas')
+            p.locator('#close-read').click()
+            p.locator('#close-edit').click()
+            with p.expect_download() as saved: p.locator('#backup').click()
+            assert not p.evaluate("indexedDB.databases().then(d=>d.some(x=>x.name==='selialists-web-v1'))")
+            ctx.set_offline(True);p.reload()
+            expect(p.locator('#library .empty')).to_be_visible()
+            expect(p.locator('#library .row')).to_have_count(0)
+            p.locator('#restore').set_input_files(saved.value.path())
+            expect(p.locator('#library')).to_contain_text('Atlas')
             p.locator('#library .row').filter(has_text='Atlas').get_by_text('Číst',exact=True).click()
             expect(p.locator('#page')).to_be_visible();expect(p.locator('#counter')).to_have_text('2 / 2')
             p.locator('#close-read').click()
-            p.locator('.safe summary').click()
-            with p.expect_download() as saved:p.locator('#backup').click()
             p.locator('#restore').set_input_files(saved.value.path())
             expect(p.locator('#message')).to_contain_text('Obnovená')
             expect(p.locator('#library .row')).to_have_count(4)
@@ -70,9 +101,28 @@ def main():
             p.locator('#library .row').first.get_by_text('Číst',exact=True).click()
             expect(p.locator('#counter')).to_have_text('2 / 2');expect(p.locator('#close-read')).to_be_enabled();p.wait_for_timeout(400);expect(p.locator('#close-read')).to_be_enabled();p.locator('#extras').evaluate('(e)=>e.open=true');p.locator('#jump').fill('1');p.locator('#go').click()
             expect(p.locator('#ink polyline')).to_have_count(1)
+            p.locator('#close-read').click()
+            p.locator('#gallery').set_input_files([picture('blue'),picture('green')])
+            expect(p.locator('#library .row')).to_have_count(5)
+            p.locator('#library .row').filter(has_text='blue').get_by_text('Číst',exact=True).click()
+            expect(p.locator('#song-name')).to_have_text('blue')
+            expect(p.locator('#counter')).to_have_text('1 / 2')
+            def pixel():
+                return p.locator('#page').evaluate('c=>Array.from(c.getContext("2d").getImageData(20,20,1,1).data)')
+            assert pixel()[2]>200,pixel()
+            p.locator('#next').click()
+            expect(p.locator('#counter')).to_have_text('2 / 2')
+            assert pixel()[1]>100,pixel()
+            p.locator('#close-read').click()
+            p.locator('#camera').set_input_files(picture("red"))
+            expect(p.locator('#library .row')).to_have_count(6)
+            p.locator('#restore').set_input_files({"name":"bad.json","mimeType":"application/json","buffer":b'{}'})
+            expect(p.locator('#message')).to_contain_text("nepodařilo")
+            expect(p.locator('#library .row')).to_have_count(6)
+            assert all(method=='GET' and url.startswith(('blob:', 'data:', 'http://127.0.0.1:')) for method,url in requests)
             assert not errors, errors
-            b.close();print('Passed: local import, setlist, PDF render, page turns, notes, original download, offline reload and resume.')
-    finally: server.shutdown()
+            b.close();print('Passed: import, setlists, rendering, turns, notes on resize, ink, exports, offline restore, photos and rejected input.')
+    finally: server.shutdown();server.server_close()
 if __name__=='__main__':main()
 
 

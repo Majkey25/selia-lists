@@ -204,6 +204,39 @@ class LibraryCatalogTest {
     }
 
     @Test
+    fun `queued positions preserve order and ignore deleted scores and stale pages`() {
+        val scores = List(3) { Score("s$it", "Song", "s$it.pdf", 2, 0) }
+        val catalog = LibraryCatalog(scores, listOf(Setlist("show", "Show", listOf("s2", "s0", "s2"))))
+        val updated = catalog.saveReaderPositions(
+            listOf(
+                ReaderPositionUpdate("s2", 1, 0, 10),
+                ReaderPositionUpdate("deleted", 0, 0, 11),
+                ReaderPositionUpdate("s0", 1, 1, 12),
+                ReaderPositionUpdate("s2", 0, 1, 13),
+                ReaderPositionUpdate("s0", 2, 0, 14),
+            ),
+        )
+
+        assertEquals(catalog.saveReaderPosition("s0", 1, 1, 12).saveReaderPosition("s2", 0, 1, 13), updated)
+        assertEquals(0L, catalog.scores[0].lastViewedAtEpochMs)
+        assertEquals(updated, CatalogJson.decode(CatalogJson.encode(updated)))
+    }
+
+    @Test
+    fun `invalid queued positions still fail validation`() {
+        val catalog = LibraryCatalog(listOf(Score("s", "Song", "s.pdf", 2, 0)))
+        for (invalid in listOf(
+            ReaderPositionUpdate("s", -1, 0, 22),
+            ReaderPositionUpdate("s", 1, 2, 22),
+            ReaderPositionUpdate("s", 1, 0, -1),
+        )) {
+            assertThrows(IllegalArgumentException::class.java) {
+                catalog.saveReaderPositions(listOf(ReaderPositionUpdate("s", 1, 0, 21), invalid))
+            }
+        }
+    }
+
+    @Test
     fun `reader position stays inside score`() {
         val score = Score("score-1", "Song", "score-1.pdf", 4, 1L)
         val catalog = LibraryCatalog(scores = listOf(score))

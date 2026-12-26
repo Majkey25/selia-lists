@@ -75,7 +75,6 @@ footer { display: flex; justify-content: space-between; gap: 24px; padding: 32px
 .notice { margin: 36px 0; padding: 20px; border: 1px solid #aaa; background: #f7f7f4; line-height: 1.65; }
 
 @media (max-width: 760px) {
-  .masthead nav a:first-child { display: none; }
   .hero, .proof, .tablet-proof { grid-template-columns: 1fr; }
   .hero { padding-top: 52px; }
   .phone { width: min(76vw, 320px); }
@@ -88,4 +87,28 @@ footer { display: flex; justify-content: space-between; gap: 24px; padding: 32px
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
+}
+.guide { width: min(940px, calc(100% - 40px)); margin: 0 auto; padding: 48px 0 72px; border-top: 1px solid #ccc; scroll-margin-top: 90px; }
+.guide h2 { margin: 0 0 32px; font-size: clamp(36px, 5vw, 58px); letter-spacing: -.05em; }
+.guide ol { display: grid; padding: 0; gap: 40px; grid-template-columns: repeat(auto-fit,minmax(min(224px,100%),1fr)); list-style: none; }
+.guide strong { display: block; font-size: 1.15rem; }
+.guide li, .guide p, .web-note { line-height: 1.6; }
+.guide p, .web-note { margin: 26px 0 0; color: #454b48; max-width: 62ch; }
+.guide span { font-style: italic; }
+.actions .primary { background: #183c37; border-color: #183c37; }
+.actions .primary span { margin-left: 1em; }
+.policy { overflow-wrap: anywhere; }
+.policy h2 { scroll-margin-top: 90px; }
+.masthead { flex-wrap: wrap; gap: 10px 12px; }
+.masthead nav { flex-wrap: wrap; gap: 8px 18px; }
+.masthead nav a { display: inline-flex; align-items: center; min-height: 44px; }
+@media (max-width:760px) {
+  .masthead { padding-block: 8px; }
+  .masthead nav a:first-child[href*="features"] { display: none; }
+  .hero { padding-block: 40px; gap: 36px; }
+  .hero h1 { font-size: clamp(44px, 12.5vw, 76px); }
+  .actions { margin-top: 22px; }
+  .actions a { text-align: center; flex-grow: 1; }
+  .guide ol { gap: 20px; }
+  .policy { padding-top: 44px; }
 }

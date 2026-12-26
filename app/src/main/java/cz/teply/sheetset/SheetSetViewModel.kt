@@ -223,10 +223,9 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun movePage(layout: ReaderLayout, forward: Boolean) {
-        val reader = state.value.reader ?: return
-        val catalog = state.value.catalog
-        val scores = catalog.scores.associateBy(Score::id)
-        val pageCounts = reader.scoreIds.map { id -> scores[id]?.pageCount ?: return }
+        val currentState = state.value
+        val reader = currentState.reader ?: return
+        val pageCounts = reader.pageCounts(currentState.catalog)
         val current = ReaderPosition(reader.scoreIndex, reader.pageIndex, reader.pagePart)
         val target = if (forward) {
             nextPosition(current, pageCounts, layout)
@@ -494,25 +493,7 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
         pagePart: Int,
     ) {
         val position = ReaderPositionUpdate(scoreIds[scoreIndex], pageIndex, pagePart, System.currentTimeMillis())
-        mutableState.update { current ->
-            val catalog = current.catalog.saveReaderPosition(
-                position.scoreId, position.page, position.part, position.viewedAt,
-            )
-            // A deletion can finish while this score loads. Keep only the songs that still exist.
-            val reader = requireNotNull(ReaderUiState(
-                score = catalog.scores.first { it.id == position.scoreId },
-                file = loaded.file,
-                scoreIds = scoreIds,
-                scoreIndex = scoreIndex,
-                pageIndex = pageIndex,
-                pagePart = pagePart,
-                annotations = loaded.annotations,
-            ).refreshed(catalog))
-            val neighborIds = reader.neighborIds()
-            val nearby = current.reader?.let { it.nearby + (it.score.id to it.toLoadedScore()) }.orEmpty()
-                .filterKeys { it in neighborIds }
-            current.copy(catalog = catalog, reader = reader.copy(nearby = nearby))
-        }
+        mutableState.update { it.showReader(loaded, scoreIds, scoreIndex, position) }
         saveReaderPosition(position)
         loadNeighbors()
     }
