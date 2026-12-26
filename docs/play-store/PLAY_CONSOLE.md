@@ -107,11 +107,11 @@ Use the verified legal name, address, phone, and account type already stored in 
 
 ### English
 
-> On supported Android devices, selection and erasing now use native calculations for long pen and highlighter strokes. Your scores and annotations keep the same format.
+> SeliaLists is now CodaCue. Your scores, set lists and annotations stay in place. You can still open existing backups.
 
 ### Čeština
 
-> Na podporovaných zařízeních s Androidem jsme upravili výpočet výběru a mazání dlouhých tahů pera a zvýrazňovače. Formát not a poznámek zůstává stejný.
+> SeliaLists se nově jmenuje CodaCue. Noty, seznamy skladeb i poznámky zůstávají zachované. Stávající zálohy můžete dál otevírat.
 
 ## App content
 
