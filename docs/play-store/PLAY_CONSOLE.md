@@ -158,7 +158,7 @@ Google Play builds contain no external donation or Buy Me a Coffee action. GitHu
 - The screenshots show only CodaCue and the synthetic `SheetSet QA Score`; no private or copyrighted music is present.
 - No copyrighted scores, rankings, prices, Play badges, donation promotion, device frames, or unfinished features.
 
-Upload phone screenshots in this order: library, clean reader, compact annotation toolbar, color picker, App details, Reader settings.
+Use the library (01) and reader settings (06) for the current listing. Keep 02 through 05 out of the gallery until fresh captures replace the old sample title and debug version.
 
 Alt text:
 
