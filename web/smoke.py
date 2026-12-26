@@ -8,7 +8,17 @@ from reportlab.pdfgen import canvas
 from PIL import Image
 BASE=Path(__file__).resolve().parent
 class Quiet(SimpleHTTPRequestHandler):
+    # Keep connections open while the offline reader caches its PDF fonts and maps.
+    protocol_version = 'HTTP/1.1'
+    def handle(self):
+        try:
+            super().handle()
+        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+            # Closing the browser can reset an idle connection on Windows.
+            pass
     def log_message(self,*args): pass
+class ReaderServer(ThreadingHTTPServer):
+    request_queue_size = 128
 def sample(name,count):
     b=io.BytesIO(); c=canvas.Canvas(b)
     for n in range(count):
@@ -19,6 +29,32 @@ def picture(color):
     b=io.BytesIO()
     Image.new("RGB",(500,760),color).save(b,"JPEG")
     return {'name':color+'.jpg','mimeType':'image/jpeg','buffer':b.getvalue()}
+def open_note(p):
+    p.locator('#extras').evaluate('e=>e.open=true')
+    p.locator('#notebtn').click()
+    return p.locator('#note')
+def check_pen_takeover(p):
+    points = p.locator('#ink').evaluate("""ink => {
+      const {left, top, width, height} = ink.getBoundingClientRect();
+      const send = (type, pointerType, pointerId, x) => ink.dispatchEvent(new PointerEvent(type, {
+        pointerType, pointerId, clientX: left + width*x, clientY: top + height/2
+      }));
+      // Synthetic pointer IDs cannot use native capture.
+      ink.setPointerCapture = () => {};
+      try {
+        send('pointerdown', 'touch', 41, .1);
+        send('pointermove', 'touch', 41, .2);
+        send('pointerdown', 'pen', 42, .5);
+        send('pointercancel', 'touch', 41, .3);
+        send('pointermove', 'pen', 42, .6);
+        send('pointerup', 'pen', 42, .7);
+        return Array.from(ink.querySelectorAll('polyline'), line =>
+          Array.from(line.points, point => Math.round(point.x / 100)));
+      } finally { delete ink.setPointerCapture; }
+    }""")
+    assert points == [[5, 6, 7]], points
+    p.locator('#undo').click()
+    expect(p.locator('#ink polyline')).to_have_count(0)
 def check_legacy(p, atlas):
     # The previous reader allowed more than 48 MiB across multiple scores.
     # Select the small part and leave the other blobs untouched.
@@ -53,7 +89,7 @@ def check_legacy(p, atlas):
     assert backup['sets'][-1]['items']==[backup['scores'][-1]['id']]*2
 
 def main():
-    server=ThreadingHTTPServer(('127.0.0.1',0),partial(Quiet,directory=str(BASE/'dist')))
+    server=ReaderServer(('127.0.0.1',0),partial(Quiet,directory=str(BASE/'dist')))
     threading.Thread(target=server.serve_forever,daemon=True).start()
     try:
         with sync_playwright() as pw:
@@ -78,11 +114,24 @@ def main():
                 p.locator('#score-choice').select_option(label=title);p.locator('#add-score button').click()
                 expect(p.locator('#tracks')).to_contain_text(title)
             p.locator('#play').click();expect(p.locator('#counter')).to_have_text('1 / 2 · skladba 1/2')
+            open_note(p).fill('Opening cue')
+            p.locator('#next').click()
+            expect(p.locator('#counter')).to_have_text('2 / 2 · skladba 1/2')
+            expect(open_note(p)).to_have_value('')
+            p.locator('#prev').click()
+            expect(p.locator('#counter')).to_have_text('1 / 2 · skladba 1/2')
+            expect(open_note(p)).to_have_value('Opening cue')
             p.locator("#track").select_option("1")
             expect(p.locator('#song-name')).to_have_text("Bridge")
+            expect(open_note(p)).to_have_value('')
+            p.locator('#note').fill('Bridge cue')
             p.locator("#track").select_option("0")
             expect(p.locator('#counter')).to_have_text('1 / 2 · skladba 1/2')
-            p.locator('#pen').click();box=p.locator('#ink').bounding_box()
+            expect(p.locator('#note')).to_have_value('Opening cue')
+            p.locator('#extras').evaluate('e=>e.open=false')
+            p.locator('#pen').click()
+            check_pen_takeover(p)
+            box=p.locator('#ink').bounding_box()
             p.mouse.move(box['x']+20,box['y']+25);p.mouse.down();p.mouse.move(box['x']+88,box['y']+42,steps=6);p.mouse.up()
             expect(p.locator('#ink polyline')).to_have_count(1)
             p.locator('#extras summary').click()
@@ -100,9 +149,7 @@ def main():
             p.locator('#stage').click();expect(p.locator('#stage')).to_have_text('Opustit pódium')
             p.locator('#stage').click()
             p.locator('#next').click();expect(p.locator('#counter')).to_have_text('2 / 2 · skladba 1/2')
-            p.locator('#extras').evaluate('(e)=>e.open=true')
-            p.locator('#notebtn').click()
-            p.locator('#note').fill('Practice this transition')
+            open_note(p).fill('Practice this transition')
             p.set_viewport_size({'width':480,'height':610})
             width = p.locator('#reader').evaluate('reader => reader.clientWidth')
             expect(p.locator('#page')).to_have_attribute('style', f'width: {width}px;')
@@ -111,11 +158,13 @@ def main():
             p.locator('#save-note').click()
             expect(p.locator('#message')).to_contain_text('uložena')
             p.keyboard.press('PageDown');expect(p.locator('#song-name')).to_have_text('Bridge');expect(p.locator('#next')).to_be_disabled()
+            expect(p.locator('#note')).to_have_value('Bridge cue')
             p.keyboard.press('PageUp');expect(p.locator('#counter')).to_have_text('2 / 2 · skladba 1/2')
-            p.locator('#extras').evaluate('(e)=>e.open=true');p.locator('#notebtn').click();expect(p.locator('#note')).to_have_value('Practice this transition')
+            expect(open_note(p)).to_have_value('Practice this transition')
             p.locator('#extras').evaluate('(e)=>e.open=true')
             with p.expect_download() as download: p.locator('#export').click()
             assert download.value.suggested_filename=='Atlas.pdf' and Path(download.value.path()).read_bytes()==atlas['buffer']
+            p.locator('#note').fill('Revised before closing')
             p.locator('#close-read').click()
             p.locator('#close-edit').click()
             with p.expect_download() as saved: p.locator('#backup').click()
@@ -127,6 +176,7 @@ def main():
             expect(p.locator('#library')).to_contain_text('Atlas')
             p.locator('#library .row').filter(has_text='Atlas').get_by_text('Číst',exact=True).click()
             expect(p.locator('#page')).to_be_visible();expect(p.locator('#counter')).to_have_text('2 / 2')
+            expect(open_note(p)).to_have_value('Revised before closing')
             p.locator('#close-read').click()
             p.locator('#restore').set_input_files(saved.value.path())
             expect(p.locator('#message')).to_contain_text('Obnovená')
@@ -165,7 +215,7 @@ def main():
                 check_legacy(p, atlas)
             assert all(method=='GET' and url.startswith(('blob:', 'data:', 'http://127.0.0.1:')) for method,url in requests)
             assert not errors, errors
-            b.close();print('Passed: import, setlists, rendering, turns, notes on resize, ink, exports, offline restore, photos and rejected input.')
+            b.close();print('Passed: import, setlists, rendering, turns, notes across navigation and restore, pen takeover, exports, photos and rejected input.')
     finally: server.shutdown();server.server_close()
 if __name__=='__main__':main()
 

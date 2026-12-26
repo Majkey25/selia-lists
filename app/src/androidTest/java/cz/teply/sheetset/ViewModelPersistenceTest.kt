@@ -12,6 +12,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import cz.teply.sheetset.data.LibraryRepository
 import cz.teply.sheetset.data.PdfImport
 import cz.teply.sheetset.data.Score
+import cz.teply.sheetset.data.validatePdfFile
 import cz.teply.sheetset.pdf.DocumentAnnotations
 import cz.teply.sheetset.pdf.InkAnnotation
 import cz.teply.sheetset.pdf.InkKind
@@ -20,6 +21,7 @@ import cz.teply.sheetset.settings.AppLanguages
 import cz.teply.sheetset.settings.AppSettings
 import cz.teply.sheetset.settings.ReaderLayout
 import java.io.File
+import java.io.RandomAccessFile
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -347,6 +349,48 @@ class ViewModelPersistenceTest {
         assertEquals(original, repository.loadAnnotations(score.id))
         instrumentation.runOnMainSync { viewModel.openScore(score) }
         assertEquals(original, awaitState { it.reader != null }.reader?.annotations)
+    }
+
+    @Test
+    fun failedGenerationPreservesPreviousDocuments() = runBlocking {
+        instrumentation.runOnMainSync { viewModel.openScore(score) }
+        awaitState { it.reader != null && !it.loading }
+        check(repository.pdfFile(score).delete())
+
+        val backup = File(root, "previous.zip").apply { writeText("old backup") }
+        instrumentation.runOnMainSync { viewModel.createBackup(Uri.fromFile(backup)) }
+        assertEquals(R.string.action_failed, awaitState { !it.loading }.error)
+        assertEquals("old backup", backup.readText())
+
+        val pdf = File(root, "previous.pdf").apply { writeText("old PDF") }
+        instrumentation.runOnMainSync { viewModel.exportPdf(Uri.fromFile(pdf)) }
+        assertEquals(R.string.action_failed, awaitState { !it.loading }.error)
+        assertEquals("old PDF", pdf.readText())
+        assertTrue(application.cacheDir.listFiles().orEmpty().none { it.name.startsWith("export-") })
+    }
+
+    @Test
+    fun shorterBackupAndPdfReplacePreviousContents() = runBlocking {
+        val oldSize = 1_048_576L
+        fun destination(name: String) = File(root, name).apply {
+            RandomAccessFile(this, "rw").use { it.setLength(oldSize) }
+        }
+        val backup = destination("backup.zip")
+        instrumentation.runOnMainSync { viewModel.createBackup(Uri.fromFile(backup)) }
+        assertNull(awaitState { !it.loading }.error)
+        assertTrue(backup.length() < oldSize)
+        val restored = LibraryRepository(File(root, "restored"))
+        backup.inputStream().use { restored.restoreBackup(it) }
+        assertEquals(original, restored.loadAnnotations(score.id))
+
+        instrumentation.runOnMainSync { viewModel.openScore(score) }
+        awaitState { it.reader != null && !it.loading }
+        val pdf = destination("export.pdf")
+        instrumentation.runOnMainSync { viewModel.exportPdf(Uri.fromFile(pdf)) }
+        assertNull(awaitState { !it.loading }.error)
+        assertTrue(pdf.length() < oldSize)
+        assertEquals(2, validatePdfFile(pdf))
+        assertTrue(application.cacheDir.listFiles().orEmpty().none { it.name.startsWith("export-") })
     }
 
     @Test

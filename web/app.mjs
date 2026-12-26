@@ -375,6 +375,10 @@ function buttons() {
 async function paint(resizing = false) {
   if (busy) return;
   busy = true;
+  if (!resizing) {
+    cancelStroke();
+    $("notes").hidden = true;
+  }
   buttons();
   const id = queue[pos],
     d = docs.find((x) => x.id === id);
@@ -402,12 +406,12 @@ async function paint(resizing = false) {
     $("jump").value = number;
     $("jump").max = d.pages;
     if (!resizing) {
-      $("notes").hidden = true;
-      $("note").value = d.notes?.[number] || "";
+      // Bind edits to the displayed page even while a turn is rendering.
+      const page = number;
+      $("note").value = d.notes?.[page] ?? "";
+      $("note").oninput = () => saveNote(d, page);
+      noteLabel();
     }
-    $("notebtn").textContent = d.notes?.[number]
-      ? "Zobrazit poznámku"
-      : "Poznámka ke stránce";
     if (d.last !== number) dirty();
     d.last = number;
   } catch {
@@ -443,12 +447,10 @@ $("next").onclick = run(() => step(1));
 $("close-read").onclick = run(async () => {
   if (busy) return;
   clearTimeout(timer);
-  document.body.classList.remove("stage");
-  $("stage").textContent = "Režim pódia";
+  setStage(false);
   buffer.clear();
   $("extras").open = false;
-  $("ink").classList.remove("active");
-  $("pen").setAttribute("aria-pressed", "false");
+  $("note").oninput = null;
   const task = loaded?.loadingTask;
   loaded = null;
   activeId = null;
@@ -502,23 +504,25 @@ $("go").onclick = run(async () => {
   await paint();
 });
 $("notebtn").onclick = () => {
-  if (!busy) {
+  if (!busy && activeId) {
     $("notes").hidden = !$("notes").hidden;
     if (!$("notes").hidden) $("note").focus();
   }
 };
-$("save-note").onclick = run(async () => {
-  if (busy || !activeId) return;
-  const id = activeId,
-    p = number,
-    value = $("note").value;
-  dirty();
-  const d = docs.find((x) => x.id === id);
-  d.notes = { ...d.notes, [p]: value };
-  $("notes").hidden = true;
-  $("notebtn").textContent = value
+function noteLabel() {
+  $("notebtn").textContent = $("note").value
     ? "Zobrazit poznámku"
     : "Poznámka ke stránce";
+}
+function saveNote(score, page) {
+  (score.notes ??= {})[page] = $("note").value;
+  dirty();
+  noteLabel();
+}
+$("save-note").onclick = run(async () => {
+  if (busy || !activeId) return;
+  saveNote(docs.find((d) => d.id === activeId), number);
+  $("notes").hidden = true;
   msg("Poznámka uložena v této kartě.");
 });
 let timer;
@@ -580,14 +584,29 @@ function setMarks(lines) {
 }
 $("pen").onclick = () => {
   const on = $("ink").classList.toggle("active");
+  if (!on) cancelStroke();
   $("pen").setAttribute("aria-pressed", String(on));
 };
-$("stage").onclick = () => {
-  const on = document.body.classList.toggle("stage");
+let stageLock = null;
+function syncStageLock() {
+  if (document.visibilityState === "visible" && document.body.classList.contains("stage")) {
+    stageLock ??= navigator.wakeLock?.request("screen").catch(() => null);
+  } else {
+    // A request can finish after the reader has closed or the tab has been hidden.
+    stageLock?.then((lock) => lock?.release()).catch(() => {});
+    stageLock = null;
+  }
+}
+document.addEventListener("visibilitychange", syncStageLock);
+function setStage(on) {
+  document.body.classList.toggle("stage", on);
   $("stage").textContent = on ? "Opustit pódium" : "Režim pódia";
+  syncStageLock();
+  cancelStroke();
   $("ink").classList.remove("active");
   $("pen").setAttribute("aria-pressed", "false");
-};
+}
+$("stage").onclick = () => setStage(!document.body.classList.contains("stage"));
 function point(e) {
   const r = $("ink").getBoundingClientRect();
   return [
@@ -595,19 +614,29 @@ function point(e) {
     [e.clientY - r.top, r.height],
   ].map(([v, n]) => Math.max(0, Math.min(1000, Math.round((1000 * v) / n))));
 }
+function cancelStroke() {
+  if (!stroke) return;
+  const { pid } = stroke;
+  stroke = null;
+  if ($("ink").hasPointerCapture(pid)) $("ink").releasePointerCapture(pid);
+  drawInk();
+}
 $("ink").onpointerdown = (e) => {
-  if (busy || stroke || !activeId || marks().length >= 400) return;
+  if (busy || !activeId || marks().length >= 400) return;
+  if (stroke) {
+    if (stroke.type !== "touch" || e.pointerType !== "pen") return;
+    cancelStroke();
+  }
   e.currentTarget.setPointerCapture(e.pointerId);
-  stroke = { id: activeId, pg: number, pid: e.pointerId, pts: [point(e)] };
+  stroke = { id: activeId, pg: number, pid: e.pointerId, type: e.pointerType, pts: [point(e)] };
 };
 $("ink").onpointermove = (e) => {
   if (stroke?.pid !== e.pointerId || stroke.pts.length >= 2500) return;
   stroke.pts.push(point(e));
   drawInk([...marks(), stroke.pts]);
 };
-$("ink").onpointercancel = () => {
-  stroke = null;
-  drawInk();
+$("ink").onpointercancel = $("ink").onlostpointercapture = (e) => {
+  if (stroke?.pid === e.pointerId) cancelStroke();
 };
 $("ink").onpointerup = (e) => {
   if (stroke?.pid !== e.pointerId) return;

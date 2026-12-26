@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [1.1.2] - 2026-12-26
+
+* Android prepares a complete backup or annotated PDF before opening the destination file. Replacing a longer document truncates the previous contents.
+* The web reader keeps notes in the current session when you switch pages, gives the pen priority over touch and requests a screen wake lock in stage mode.
+
 ## [1.1.1] - 2026-12-26
 
 * On ARM64, selection and erasing use Blood to test long pen and highlighter strokes against the page. Other devices keep the Kotlin implementation.
