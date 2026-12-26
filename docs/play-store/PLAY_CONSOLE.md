@@ -1,6 +1,6 @@
 # Google Play Console publication worksheet
 
-Use these answers for the SeliaLists `0.6.0-alpha.1` closed-test AAB after artifact verification. Re-audit the artifact if the manifest, dependencies, external links, or data handling change.
+Use these answers for the SeliaLists `1.0.0` closed-test AAB after artifact verification. Re-audit the artifact if the manifest, dependencies, external links, or data handling change.
 
 ## Distribution channels
 
@@ -14,8 +14,8 @@ Build a signed GitHub installation APK separately with `:app:assembleRelease -Pd
 |---|---|
 | App name | `SeliaLists` |
 | Package | `com.majkeylab.sheetset` |
-| Version code | `34` |
-| Version name | `0.6.0-alpha.1` |
+| Version code | `36` |
+| Version name | `1.0.0` |
 | Default language | English (United States) |
 | App or game | App |
 | Category | Music & Audio |
@@ -63,7 +63,7 @@ Use the verified legal name, address, phone, and account type already stored in 
 > - validated ZIP backup, restore, and sharing
 > - non-destructive import of compatible ScorePDF backup ZIPs
 >
-> SeliaLists works offline and has no account, ads, analytics, subscription, tracking SDK, cloud library, or app-owned Internet permission. Imported originals remain unchanged. Scanning is delegated to the separate SeliaScan app, which opens directly when installed or through its Google Play listing when absent.
+> SeliaLists works offline and has no account, ads, analytics, subscription, tracking SDK, cloud library, or app-owned Internet permission. Imported originals remain unchanged. Add photos or scan pages directly to PDF with compatible SeliaScan versions or the Google Play services document scanner. Crop one page or all pages without changing the source.
 
 ## Czech listing
 
@@ -101,7 +101,7 @@ Use the verified legal name, address, phone, and account type already stored in 
 > - ověřená ZIP záloha, obnovení a sdílení
 > - nedestruktivní import kompatibilních ScorePDF záloh
 >
-> SeliaLists funguje offline a neobsahuje účet, reklamy, analytiku, předplatné, sledovací SDK, cloudovou knihovnu ani vlastní přístup k internetu. Importované originály zůstávají beze změny. Skenování je volitelně předáno samostatné aplikaci SeliaScan, která se otevře přímo po instalaci nebo přes svou stránku na Google Play.
+> SeliaLists funguje offline a neobsahuje účet, reklamy, analytiku, předplatné, sledovací SDK, cloudovou knihovnu ani vlastní přístup k internetu. Importované originály zůstávají beze změny. Přidejte fotky nebo naskenujte stránky rovnou do PDF pomocí kompatibilní verze SeliaScan nebo skeneru služeb Google Play. Ořízněte jednu nebo všechny stránky bez změny originálu.
 
 ## Closed-test release notes
 
@@ -133,7 +133,7 @@ Use the verified legal name, address, phone, and account type already stored in 
 
 Reviewer note:
 
-> SeliaLists requires no account. Tap Import PDF to select a PDF through Android's document picker, or restore a compatible backup from Menu. The app works offline. App details, Privacy policy, language, reader, annotation, backup, and restore settings are available from the top-left menu.
+> SeliaLists requires no account. Tap Add score, then Import PDF to select a PDF through Android's document picker, or restore a compatible backup from Menu. The app works offline. App details, Privacy policy, language, reader, annotation, backup, and restore settings are available from the top-left menu.
 
 ## Data safety
 

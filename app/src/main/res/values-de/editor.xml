@@ -1,0 +1,7 @@
+<resources>
+    <string name="editor_select_hint">Zum Bearbeiten auf eine Notiz tippen</string>
+    <string name="editor_lasso_hint">Rahmen um die Notizen ziehen</string>
+    <string name="editor_erase_hint">Zum Löschen über eine Notiz wischen</string>
+    <string name="editor_symbol_hint">Auf die Stelle für das Symbol tippen</string>
+    <string name="editor_markup_hint">Über die Passage ziehen</string>
+</resources>

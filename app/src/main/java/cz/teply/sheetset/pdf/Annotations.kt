@@ -227,8 +227,30 @@ fun SymbolAnnotation.rotated(degrees: Float): SymbolAnnotation = copy(
 
 internal fun normalizedAnnotationRotation(degrees: Float): Float = ((degrees % 360f) + 360f) % 360f
 
+internal val FULL_PAGE = NormalizedRect(0f, 0f, 1f, 1f)
+internal const val MIN_CROP_SIZE = 0.1f
+
+/** Always relative to the original page. One default also covers very long scores. */
+data class PageCrops(
+    val default: NormalizedRect = FULL_PAGE,
+    val pages: Map<Int, NormalizedRect> = emptyMap(),
+) {
+    init {
+        require(pages.keys.all { it >= 0 }) { "Invalid crop page" }
+        fun valid(rect: NormalizedRect) =
+            rect.right - rect.left >= MIN_CROP_SIZE - 1e-6f && rect.bottom - rect.top >= MIN_CROP_SIZE - 1e-6f
+        require(valid(default) && pages.values.all(::valid)) { "Crop is too small" }
+    }
+
+    operator fun get(page: Int): NormalizedRect = pages[page] ?: default
+
+    fun withPage(page: Int, crop: NormalizedRect): PageCrops =
+        copy(pages = if (crop == default) pages - page else pages + (page to crop))
+}
+
 data class DocumentAnnotations(
     val pages: Map<Int, List<PageAnnotation>> = emptyMap(),
+    val crops: PageCrops = PageCrops(),
 ) {
     init {
         require(pages.keys.all { it >= 0 }) { "Invalid annotation page" }
@@ -241,7 +263,7 @@ data class DocumentAnnotations(
         require(page >= 0) { "Page index must not be negative" }
         val next = pages.toMutableMap()
         if (annotations.isEmpty()) next.remove(page) else next[page] = annotations
-        return DocumentAnnotations(next)
+        return copy(pages = next)
     }
 }
 
@@ -323,16 +345,25 @@ internal class NewerAnnotationVersionException : IllegalArgumentException("Unsup
 object AnnotationJson {
     private const val BASE_VERSION = 3
     private const val PLAIN_TEXT_VERSION = 4
+    private const val CROP_VERSION = 5
 
     fun encode(annotations: DocumentAnnotations): String = JSONObject()
         .put(
             "version",
-            if (annotations.pages.values.any { page -> page.any { it is PlainTextAnnotation } }) {
-                PLAIN_TEXT_VERSION
-            } else {
-                BASE_VERSION
+            when {
+                annotations.crops != PageCrops() -> CROP_VERSION
+                annotations.pages.values.any { page -> page.any { it is PlainTextAnnotation } } -> PLAIN_TEXT_VERSION
+                else -> BASE_VERSION
             },
         )
+        .apply {
+            if (annotations.crops != PageCrops()) {
+                put("defaultCrop", annotations.crops.default.toJson())
+                put("crops", JSONObject().apply {
+                    annotations.crops.pages.toSortedMap().forEach { (page, crop) -> put(page.toString(), crop.toJson()) }
+                })
+            }
+        }
         .put(
             "pages",
             JSONObject().apply {
@@ -351,7 +382,7 @@ object AnnotationJson {
     fun decode(raw: String): DocumentAnnotations {
         val root = JSONObject(raw)
         val version = root.exactInt("version")
-        if (version > PLAIN_TEXT_VERSION) throw NewerAnnotationVersionException()
+        if (version > CROP_VERSION) throw NewerAnnotationVersionException()
         require(version >= 1) { "Unsupported annotation version" }
         val pagesJson = root.getJSONObject("pages")
         require(pagesJson.keys().asSequence().map(String::toInt).toSet().size == pagesJson.length()) {
@@ -377,7 +408,13 @@ object AnnotationJson {
                 annotation
             }
         }
-        return DocumentAnnotations(pages)
+        if (version < CROP_VERSION) return DocumentAnnotations(pages)
+        val crops = root.getJSONObject("crops")
+        val byPage = crops.keys().asSequence().associate { key ->
+            key.toInt() to crops.getJSONArray(key).toRect()
+        }
+        require(byPage.size == crops.length()) { "Duplicate crop page" }
+        return DocumentAnnotations(pages, PageCrops(root.getJSONArray("defaultCrop").toRect(), byPage))
     }
 
     private fun JSONObject.exactInt(key: String): Int {

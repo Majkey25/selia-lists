@@ -29,6 +29,13 @@ class LibraryQueryTest {
     )
     private val catalog = LibraryCatalog(scores = listOf(first, second))
 
+    private fun queryScores(
+        catalog: LibraryCatalog,
+        query: String,
+        sort: LibrarySort,
+        direction: SortDirection,
+    ) = queryScores(sortScores(catalog.scores, sort, direction), query)
+
     @Test
     fun `bookmark row keys distinguish delimiters inside IDs`() {
         val values = LibraryCatalog(scores = listOf(

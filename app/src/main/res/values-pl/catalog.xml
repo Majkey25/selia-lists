@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clear_search">Wyczyść wyszukiwanie</string>
+    <string name="open_bookmarks">Zakładki w %1$s</string>
+    <string name="score_search_hint">Wpisz tytuł, etykietę lub zakładkę.</string>
+    <string name="setlist_search_hint">Wpisz nazwę lub etykietę.</string>
+</resources>

@@ -56,6 +56,7 @@ internal fun PerformanceToolsSheet(
     onDeleteBookmark: (String) -> Unit,
     onExport: () -> Unit,
     onDismiss: () -> Unit,
+    onCrop: () -> Unit = {},
 ) {
     var addBookmark by rememberSaveable(reader.score.id) { mutableStateOf(false) }
     var renameBookmarkId by rememberSaveable(reader.score.id) { mutableStateOf<String?>(null) }
@@ -115,6 +116,7 @@ internal fun PerformanceToolsSheet(
                                         Icon(
                                             painterResource(R.drawable.ic_delete_24),
                                             contentDescription = stringResource(R.string.delete),
+                                            tint = MaterialTheme.colorScheme.error,
                                         )
                                     }
                                 }
@@ -123,6 +125,7 @@ internal fun PerformanceToolsSheet(
                     }
                 }
                 ReaderPanel.PAGE -> {
+                    CropPageAction(onCrop)
                     SectionTitle(R.string.page_layout)
                     LayoutRow(R.string.single_page, settings.readerLayout == ReaderLayout.SINGLE) {
                         onSettings(settings.copy(readerLayout = ReaderLayout.SINGLE))
@@ -168,6 +171,7 @@ internal fun PerformanceToolsSheet(
                     }
                 }
                 ReaderPanel.TOOLS -> {
+                    CropPageAction(onCrop)
                     ListItem(
                         modifier = Modifier.clickable {
                             onDismiss()
@@ -216,6 +220,15 @@ internal fun PerformanceToolsSheet(
 }
 
 @Composable
+private fun CropPageAction(onCrop: () -> Unit) {
+    ListItem(
+        modifier = Modifier.clickable(onClick = onCrop),
+        headlineContent = { Text(stringResource(R.string.crop_page)) },
+        leadingContent = { Icon(painterResource(R.drawable.ic_crop_24), contentDescription = null) },
+    )
+}
+
+@Composable
 private fun ToggleRow(label: Int, checked: Boolean, onChecked: (Boolean) -> Unit) {
     ListItem(
         modifier = Modifier.clickable { onChecked(!checked) },
@@ -254,7 +267,7 @@ private fun BookmarkDialog(
     var value by rememberSaveable { mutableStateOf(initialValue) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.add_bookmark)) },
+        title = { Text(stringResource(if (initialValue.isEmpty()) R.string.add_bookmark else R.string.rename)) },
         text = {
             OutlinedTextField(
                 value = value,

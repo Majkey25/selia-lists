@@ -47,7 +47,7 @@ internal class PdfPageLoader(
     }
 
     /** Leaves room for the shown page and both neighbors. */
-    val maxPagePixels = (cacheBytes / 3 / 4).coerceAtMost(MAX_PAGE_RASTER_PIXELS.toLong()).toInt()
+    val maxPagePixels = (cacheBytes / 3 / 4).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val clients = LinkedHashSet<Client>()

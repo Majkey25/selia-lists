@@ -28,13 +28,18 @@ internal class AnnotationSaveCoordinator(
         pageIndex: Int,
         pageAnnotations: List<PageAnnotation>,
         baseAnnotations: DocumentAnnotations,
+    ): Deferred<Unit> = enqueue(scoreId, baseAnnotations) { it.withPage(pageIndex, pageAnnotations) }
+
+    fun enqueue(
+        scoreId: String,
+        baseAnnotations: DocumentAnnotations,
+        edit: (DocumentAnnotations) -> DocumentAnnotations,
     ): Deferred<Unit> {
         lateinit var result: Deferred<Unit>
         synchronized(states) {
             val previous = states[scoreId]
             val version = (previous?.version ?: 0L) + 1L
-            val annotations = (previous?.annotations ?: baseAnnotations)
-                .withPage(pageIndex, pageAnnotations)
+            val annotations = edit(previous?.annotations ?: baseAnnotations)
             result = scope.async(start = CoroutineStart.LAZY) {
                 persistenceMutex.withLock {
                     val current = synchronized(states) {

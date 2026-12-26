@@ -8,12 +8,14 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,9 +27,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,7 +67,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
@@ -68,6 +77,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import cz.teply.sheetset.R
@@ -95,8 +106,6 @@ import java.util.UUID
 import kotlin.math.roundToInt
 
 internal const val COLOR_PANEL_SCROLL_TAG = "color-panel-scroll"
-
-private val EditorToolbarAccent = Color(0xFF67558D)
 
 internal fun presetIconColor(preset: DrawingPreset): Color = Color(preset.color.argb)
 
@@ -149,163 +158,230 @@ internal fun AnnotationToolbar(
 ) {
     val hasSelection = state.selectedIds.isNotEmpty()
     val objectTools = remember(state.editor) { orderedObjectTools(state.editor) }
-    val textTool = objectTools.firstOrNull { it.tool == ReaderTool.TEXT_BOX }
+    val palette: @Composable (Modifier) -> Unit = { modifier ->
+        ToolPalette(state, objectTools, onTool, onPreset, modifier)
+    }
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
-            Row(
-                Modifier.fillMaxWidth().height(56.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ToolbarControl(
-                    stringResource(R.string.previous),
-                    R.drawable.ic_chevron_left_24,
-                    enabled = state.previousEnabled,
-                    onClick = onPrevious,
-                )
+        BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding()) {
+            val inline = maxWidth >= 624.dp
+            val showDropper = state.expanded && maxWidth >= 480.dp
+            val straight = !hasSelection && (state.tool == ReaderTool.PEN || state.tool == ReaderTool.HIGHLIGHTER)
+            val propertiesWidth = maxWidth - 96.dp
+            val widthAvailable = propertiesWidth - 48.dp -
+                (if (showDropper) 48.dp else 0.dp) - (if (straight) 48.dp else 0.dp) -
+                (if (hasSelection) 96.dp else 0.dp)
+            Column(Modifier.fillMaxWidth()) {
+                HorizontalDivider()
                 Row(
-                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (state.tool != ReaderTool.ERASER) {
-                        CurrentColorControl(state.color, onColor)
-                        if (state.expanded) {
+                    ToolbarControl(
+                        stringResource(R.string.previous),
+                        R.drawable.ic_chevron_left_24,
+                        enabled = state.previousEnabled,
+                        onClick = onPrevious,
+                    )
+                    Row(
+                        Modifier.weight(1f).horizontalScroll(rememberScrollState()).widthIn(min = propertiesWidth),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (state.tool != ReaderTool.ERASER) {
+                            CurrentColorControl(state.color, onColor)
+                            if (showDropper) {
+                                ToolbarControl(
+                                    stringResource(R.string.eyedropper),
+                                    R.drawable.ic_colorize_24,
+                                    onClick = onEyedropper,
+                                )
+                            }
+                        }
+                        if (hasSelection) {
+                            if (state.selectedAnnotation is TextBoxAnnotation || state.selectedAnnotation is PlainTextAnnotation) {
+                                ToolbarControl(
+                                    stringResource(R.string.edit_text),
+                                    R.drawable.ic_text_fields_24,
+                                    onClick = onEditText,
+                                )
+                            }
+                            ToolbarControl(stringResource(R.string.duplicate), R.drawable.ic_content_copy_24, onClick = onDuplicate)
+                            ToolbarControl(stringResource(R.string.delete_annotation), R.drawable.ic_delete_24, onClick = onDelete)
+                        } else {
+                            val hint = when (state.tool) {
+                                ReaderTool.SELECT -> R.string.editor_select_hint
+                                ReaderTool.LASSO -> R.string.editor_lasso_hint
+                                ReaderTool.ERASER -> R.string.editor_erase_hint
+                                ReaderTool.SYMBOL -> R.string.editor_symbol_hint
+                                ReaderTool.UNDERLINE, ReaderTool.STRIKE_THROUGH -> R.string.editor_markup_hint
+                                else -> null
+                            }
+                            if (hint != null) {
+                                Text(
+                                    text = stringResource(hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.widthIn(max = (propertiesWidth - 48.dp).coerceAtLeast(96.dp))
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                        if (showsWidth(state)) {
+                            WidthSliderControl(state.width, state.color, widthAvailable.coerceIn(120.dp, 280.dp), onWidth)
+                        }
+                        if (straight) {
                             ToolbarControl(
-                                stringResource(R.string.eyedropper),
-                                R.drawable.ic_colorize_24,
-                                onClick = onEyedropper,
+                                stringResource(R.string.straight_line),
+                                R.drawable.ic_straighten_24,
+                                selected = state.straightLine,
+                                onClick = onStraightLine,
                             )
                         }
                     }
-                    if (showsWidth(state)) {
-                        WidthSliderControl(state.width, state.color, onWidth)
-                    }
-                    if (!hasSelection && state.tool in setOf(ReaderTool.PEN, ReaderTool.HIGHLIGHTER)) {
-                        ToolbarControl(
-                            stringResource(R.string.straight_line),
-                            R.drawable.ic_straighten_24,
-                            selected = state.straightLine,
-                            onClick = onStraightLine,
+                    ToolbarControl(
+                        stringResource(R.string.next),
+                        R.drawable.ic_chevron_right_24,
+                        enabled = state.nextEnabled,
+                        onClick = onNext,
+                    )
+                }
+                if (!inline) palette(Modifier.fillMaxWidth())
+                Row(
+                    Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ToolGroups(state.group, onGroup, if (inline) Modifier.width(176.dp) else Modifier.weight(1f))
+                    if (inline) palette(Modifier.weight(1f))
+                    ToolbarControl(stringResource(R.string.undo), R.drawable.ic_undo_24, enabled = state.canUndo, onClick = onUndo)
+                    ToolbarControl(stringResource(R.string.redo), R.drawable.ic_redo_24, enabled = state.canRedo, onClick = onRedo)
+                    ToolbarControl(stringResource(R.string.done), R.drawable.ic_done_24, primary = true, onClick = onDone)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolGroups(
+    group: AnnotationToolGroup,
+    onGroup: (AnnotationToolGroup) -> Unit,
+    modifier: Modifier,
+) {
+    BoxWithConstraints(modifier) {
+        val showNames = maxWidth >= 146.dp * LocalDensity.current.fontScale
+        Row(
+            Modifier.fillMaxWidth().selectableGroup().padding(4.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(14.dp)),
+        ) {
+            AnnotationToolGroup.entries.forEach { option ->
+                val drawing = option == AnnotationToolGroup.DRAW
+                val label = stringResource(if (drawing) R.string.draw else R.string.objects)
+                val active = option == group
+                val shape = RoundedCornerShape(12.dp)
+                Box(
+                    Modifier.weight(1f).height(48.dp)
+                        .clip(shape).selectable(active, role = Role.Tab) { if (!active) onGroup(option) }
+                        .semantics { contentDescription = label }
+                        .padding(3.dp)
+                        .background(if (active) MaterialTheme.colorScheme.primary else Color.Transparent, shape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val tint = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                    if (showNames) {
+                        Text(
+                            label, color = tint, style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
-                    }
-                    if (hasSelection) {
-                        if (state.selectedAnnotation is TextBoxAnnotation || state.selectedAnnotation is PlainTextAnnotation) {
-                            ToolbarControl(
-                                stringResource(R.string.edit_text),
-                                R.drawable.ic_text_fields_24,
-                                onClick = onEditText,
-                            )
-                        }
-                        ToolbarControl(
-                            stringResource(R.string.duplicate),
-                            R.drawable.ic_content_copy_24,
-                            onClick = onDuplicate,
-                        )
-                        ToolbarControl(
-                            stringResource(R.string.delete_annotation),
-                            R.drawable.ic_delete_24,
-                            onClick = onDelete,
-                        )
+                    } else {
+                        Icon(painterResource(if (drawing) R.drawable.ic_edit_24 else R.drawable.ic_view_module_24), null, tint = tint)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolPalette(
+    state: AnnotationToolbarState,
+    objectTools: List<ObjectToolMetadata>,
+    onTool: (ReaderTool) -> Unit,
+    onPreset: (String) -> Unit,
+    modifier: Modifier,
+) {
+    val presets = remember(state.editor) { state.editor.drawOrder.map(state.editor::preset).filter(DrawingPreset::visible) }
+    val drawing = state.group == AnnotationToolGroup.DRAW
+    val textTool = objectTools.firstOrNull { it.tool == ReaderTool.TEXT_BOX }
+    BoxWithConstraints(modifier) {
+        val visibleSlots = (maxWidth / 48.dp).toInt().coerceAtLeast(3)
+        val count = if (drawing) presets.size + (if (textTool == null) 1 else 2) else minOf(visibleSlots, objectTools.size)
+        val width = (maxWidth / count).coerceIn(48.dp, 108.dp)
+        val captions = width >= 76.dp * LocalDensity.current.fontScale
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).widthIn(min = maxWidth),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (drawing) {
+                presets.forEach { preset ->
+                    PresetControl(
+                        preset = preset,
+                        selected = state.tool != ReaderTool.ERASER && preset.id == state.preset.id,
+                        width = width,
+                        caption = captions,
+                        onClick = { onPreset(preset.id) },
+                    )
+                }
+                ToolbarControl(
+                    stringResource(R.string.eraser), R.drawable.ic_eraser_24, width = width, caption = captions,
+                    selected = state.tool == ReaderTool.ERASER,
+                ) { onTool(ReaderTool.ERASER) }
                 if (textTool != null) {
                     ToolbarControl(
-                        stringResource(R.string.insert_text),
-                        textTool.icon,
-                        selected = state.tool == textTool.tool,
+                        stringResource(R.string.insert_text), textTool.icon, width = width,
+                        caption = captions, captionLabel = stringResource(R.string.plain_text_tool),
                         enabled = state.canInsertText,
                     ) { onTool(textTool.tool) }
                 }
-                ToolbarControl(
-                    stringResource(R.string.next),
-                    R.drawable.ic_chevron_right_24,
-                    enabled = state.nextEnabled,
-                    onClick = onNext,
-                )
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(
-                Modifier.fillMaxWidth().height(56.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_drag_handle_24),
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    val targetGroup = if (state.group == AnnotationToolGroup.DRAW) {
-                        AnnotationToolGroup.OBJECTS
-                    } else {
-                        AnnotationToolGroup.DRAW
-                    }
+            } else {
+                val inline = visibleObjectTools(objectTools, visibleSlots, state.tool)
+                inline.forEach { definition ->
+                    val text = definition.tool == ReaderTool.TEXT_BOX
                     ToolbarControl(
-                        stringResource(
-                            if (targetGroup == AnnotationToolGroup.DRAW) {
-                                R.string.draw
-                            } else {
-                                R.string.objects
-                            },
-                        ),
-                        if (targetGroup == AnnotationToolGroup.DRAW) {
-                            R.drawable.ic_edit_24
-                        } else {
-                            R.drawable.ic_view_module_24
-                        },
-                    ) { onGroup(targetGroup) }
-                    if (state.group == AnnotationToolGroup.DRAW) {
-                        state.editor.drawOrder.mapNotNull { id ->
-                            state.editor.presets.firstOrNull { it.id == id && it.visible }
-                        }.forEach { preset ->
-                            PresetControl(
-                                preset = preset,
-                                selected = state.tool != ReaderTool.ERASER && preset.id == state.preset.id,
-                                onClick = { onPreset(preset.id) },
-                            )
-                        }
-                    } else {
-                        objectTools.forEach { definition ->
-                            ToolbarControl(
-                                stringResource(definition.label),
-                                definition.icon,
-                                selected = state.tool == definition.tool,
-                                enabled = definition.tool != ReaderTool.TEXT_BOX || state.canInsertText,
-                            ) { onTool(definition.tool) }
+                        stringResource(if (text) R.string.insert_text else definition.label), definition.icon,
+                        selected = state.tool == definition.tool,
+                        enabled = !text || state.canInsertText,
+                        width = width,
+                        caption = captions,
+                        captionLabel = stringResource(definition.label),
+                    ) { onTool(definition.tool) }
+                }
+                if (inline.size != objectTools.size) {
+                    var expanded by remember { mutableStateOf(false) }
+                    Box {
+                        ToolbarControl(
+                            stringResource(R.string.more_options),
+                            R.drawable.ic_more_vert_24,
+                            width = width,
+                        ) { expanded = true }
+                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                            objectTools.filterNot(inline::contains).forEach { item ->
+                                DropdownMenuItem(
+                                    leadingIcon = { Icon(painterResource(item.icon), null) },
+                                    text = { Text(stringResource(item.label)) },
+                                    enabled = item.tool != ReaderTool.TEXT_BOX || state.canInsertText,
+                                    onClick = {
+                                        expanded = false
+                                        onTool(item.tool)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
-                if (state.group == AnnotationToolGroup.DRAW) {
-                    ToolbarControl(
-                        stringResource(R.string.eraser),
-                        R.drawable.ic_eraser_24,
-                        selected = state.tool == ReaderTool.ERASER,
-                    ) { onTool(ReaderTool.ERASER) }
-                }
-                ToolbarControl(
-                    stringResource(R.string.undo),
-                    R.drawable.ic_undo_24,
-                    enabled = state.canUndo,
-                    onClick = onUndo,
-                )
-                ToolbarControl(
-                    stringResource(R.string.redo),
-                    R.drawable.ic_redo_24,
-                    enabled = state.canRedo,
-                    onClick = onRedo,
-                )
-                ToolbarControl(
-                    stringResource(R.string.done),
-                    R.drawable.ic_done_24,
-                    onClick = onDone,
-                )
             }
         }
     }
@@ -594,18 +670,22 @@ internal fun MusicalSymbolChooser(
 }
 
 @Composable
-private fun PresetControl(preset: DrawingPreset, selected: Boolean, onClick: () -> Unit) {
-    val label = stringResource(preset.label())
+private fun PresetControl(preset: DrawingPreset, selected: Boolean, width: Dp, caption: Boolean, onClick: () -> Unit) {
+    val icon = when (preset.kind) {
+        DrawingPresetKind.PEN -> R.drawable.ic_edit_24
+        DrawingPresetKind.HIGHLIGHTER -> R.drawable.ic_highlighter_24
+        DrawingPresetKind.MARKER -> R.drawable.ic_marker_24
+    }
     ToolbarControl(
-        label = label,
-        icon = if (preset.kind == DrawingPresetKind.HIGHLIGHTER) {
-            R.drawable.ic_highlighter_24
-        } else {
-            R.drawable.ic_edit_24
-        },
+        label = stringResource(preset.label()),
+        icon = icon,
         selected = selected,
-        tint = presetIconColor(preset),
-        state = preset.color.rgbHex(),
+        ink = presetIconColor(preset),
+        state = preset.color.rgbHex() + ", " + stringResource(
+            R.string.drawing_preset_summary, preset.width, (preset.opacity * 100f / 255).roundToInt(),
+        ),
+        width = width,
+        caption = caption,
         onClick = onClick,
     )
 }
@@ -615,63 +695,76 @@ private fun ToolbarControl(
     label: String,
     @DrawableRes icon: Int,
     selected: Boolean? = null,
-    tint: Color? = null,
+    ink: Color? = null,
     state: String? = null,
     enabled: Boolean = true,
+    primary: Boolean = false,
+    width: Dp = 48.dp,
+    caption: Boolean = false,
+    captionLabel: String = label,
     onClick: () -> Unit,
 ) {
-    IconButton(
-        modifier = Modifier.size(48.dp)
-            .background(
-                if (selected == true) MaterialTheme.colorScheme.surface else Color.Transparent,
-                RoundedCornerShape(10.dp),
-            )
-            .then(
-                if (selected == true) {
-                    Modifier.border(2.dp, EditorToolbarAccent, RoundedCornerShape(10.dp))
-                } else {
-                    Modifier
-                },
-            ).semantics {
-            contentDescription = label
-            selected?.let { this.selected = it }
-            state?.let { stateDescription = it }
-        },
-        enabled = enabled,
-        onClick = onClick,
-    ) {
-        Icon(
-            painterResource(icon),
-            contentDescription = null,
-            modifier = Modifier.size(24.dp),
-            tint = when {
-                !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                tint != null -> tint
-                else -> MaterialTheme.colorScheme.onSurface
+    val colors = MaterialTheme.colorScheme
+    val shape = if (primary) CircleShape else RoundedCornerShape(12.dp)
+    val tint = when {
+        !enabled -> colors.onSurface.copy(alpha = 0.38f)
+        primary -> colors.onPrimary
+        selected == true -> colors.onPrimaryContainer
+        else -> colors.onSurface
+    }
+    Box(
+        Modifier.size(width, 52.dp)
+            .clip(shape).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = label
+                selected?.let { this.selected = it }
+                state?.let { stateDescription = it }
             },
-        )
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = when {
+                primary -> Modifier.size(40.dp).background(colors.primary, shape)
+                selected == true -> Modifier.size(width - 4.dp, 48.dp).background(colors.primaryContainer, shape)
+                    .border(1.5.dp, colors.primary, shape)
+                else -> Modifier
+            },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                painterResource(icon),
+                contentDescription = null,
+                modifier = Modifier.size(if (caption) 20.dp else 24.dp),
+                tint = tint,
+            )
+            if (ink != null) {
+                Box(
+                    Modifier.width(22.dp).height(4.dp)
+                        .background(ink, CircleShape)
+                        .border(0.5.dp, colors.onSurface.copy(alpha = 0.6f), CircleShape),
+                )
+            }
+            if (caption) {
+                Text(
+                    captionLabel, style = MaterialTheme.typography.labelSmall,
+                    color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun WidthSliderControl(width: Int, color: AnnotationColor, onWidth: (Int) -> Unit) {
+private fun WidthSliderControl(width: Int, color: AnnotationColor, available: Dp, onWidth: (Int) -> Unit) {
     val label = stringResource(R.string.stroke_width)
     val outline = MaterialTheme.colorScheme.onSurface
-    Row(
-        Modifier.width(220.dp).height(56.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Canvas(Modifier.width(48.dp).height(32.dp).testTag("stroke-width-preview")) {
+    Row(Modifier.width(available).height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.width(32.dp).height(32.dp).testTag("stroke-width-preview")) {
             val strokeWidth = (1f + (width - MIN_ANNOTATION_WIDTH) * 2.6f).dp.toPx()
-            val start = Offset(6.dp.toPx(), size.height / 2f)
-            val end = Offset(size.width - 6.dp.toPx(), size.height / 2f)
-            drawLine(
-                outline,
-                start,
-                end,
-                strokeWidth + 2.dp.toPx(),
-                StrokeCap.Round,
-            )
+            val start = Offset(8.dp.toPx(), size.height / 2f)
+            val end = Offset(size.width - 8.dp.toPx(), size.height / 2f)
+            drawLine(outline, start, end, strokeWidth + 2.dp.toPx(), StrokeCap.Round)
             drawLine(Color(color.argb), start, end, strokeWidth, StrokeCap.Round)
         }
         Slider(
@@ -682,7 +775,7 @@ private fun WidthSliderControl(width: Int, color: AnnotationColor, onWidth: (Int
             },
             valueRange = MIN_ANNOTATION_WIDTH.toFloat()..MAX_ANNOTATION_WIDTH.toFloat(),
             steps = MAX_ANNOTATION_WIDTH - MIN_ANNOTATION_WIDTH - 1,
-            modifier = Modifier.width(172.dp).semantics {
+            modifier = Modifier.weight(1f).semantics {
                 contentDescription = label
                 stateDescription = "$width / $MAX_ANNOTATION_WIDTH"
             },
@@ -865,12 +958,12 @@ private fun <T> ChoiceButtons(
             TextButton(
                 modifier = Modifier.weight(1f)
                     .background(
-                        if (isSelected) EditorToolbarAccent.copy(alpha = 0.12f) else Color.Transparent,
+                        if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                         RoundedCornerShape(10.dp),
                     )
                     .then(
                         if (isSelected) {
-                            Modifier.border(2.dp, EditorToolbarAccent, RoundedCornerShape(10.dp))
+                            Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp))
                         } else {
                             Modifier
                         },

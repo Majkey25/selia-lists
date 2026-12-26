@@ -14,12 +14,46 @@ private const val DUPLICATE_OFFSET = 0.01f
 
 enum class AnnotationHandle { TOP_LEFT, TOP_RIGHT, BOTTOM_RIGHT, BOTTOM_LEFT, START, END, ROTATION }
 
+/** Touch tolerance must not reach through a cropped edge to hidden annotations. */
+internal fun NormalizedRect.hitRadius(point: NormalizedPoint, radius: Float): Float {
+    if (this == FULL_PAGE) return radius
+    var limit = radius * min(right - left, bottom - top)
+    if (left > 0f) limit = min(limit, point.x - left)
+    if (right < 1f) limit = min(limit, right - point.x)
+    if (top > 0f) limit = min(limit, point.y - top)
+    if (bottom < 1f) limit = min(limit, bottom - point.y)
+    return limit.coerceAtLeast(0f)
+}
+
 fun List<PageAnnotation>.topmostHit(
     point: NormalizedPoint,
     radius: Float,
     pageWidth: Float = 1f,
     pageHeight: Float = 1f,
-): PageAnnotation? = asReversed().firstOrNull { it.hitTest(point, radius, pageWidth, pageHeight) }
+    crop: NormalizedRect = FULL_PAGE,
+): PageAnnotation? = asReversed().firstOrNull { it.hitTest(point, radius, pageWidth, pageHeight) && it.editableIn(crop) }
+
+// Edits affect a whole mark, including its hidden parts. A hit on the empty
+// interior of a clipped shape or the bounds of a hidden underline is unsafe.
+internal fun PageAnnotation.editableIn(crop: NormalizedRect): Boolean {
+    if (crop == FULL_PAGE) return true
+    // At an edge, x + (edge - x) can round a fraction of a pixel outside.
+    fun inside(point: NormalizedPoint) = crop.contains(point, Math.ulp(1f))
+    return when (this) {
+        is InkAnnotation -> points.all(::inside)
+        is ShapeAnnotation -> inside(start) && inside(end)
+        is SymbolAnnotation -> inside(center)
+        is PlainTextAnnotation -> inside(bounds.center())
+        is TextBoxAnnotation -> bounds.intersects(crop)
+        is MarkupAnnotation -> bounds.all { rect ->
+            rect.left < crop.right && rect.right > crop.left && when (kind) {
+                MarkupKind.HIGHLIGHT -> rect.intersects(crop)
+                MarkupKind.UNDERLINE -> rect.bottom in crop.top..crop.bottom
+                MarkupKind.STRIKE_THROUGH -> rect.center().y in crop.top..crop.bottom
+            }
+        }
+    }
+}
 
 fun PageAnnotation.hitTest(
     point: NormalizedPoint,
@@ -113,10 +147,11 @@ fun List<PageAnnotation>.lassoSelection(
     bounds: NormalizedRect,
     pageWidth: Float = 1f,
     pageHeight: Float = 1f,
+    crop: NormalizedRect = FULL_PAGE,
 ): Set<String> {
     requirePageSize(pageWidth, pageHeight)
     return filter { annotation ->
-        when (annotation) {
+        annotation.editableIn(crop) && when (annotation) {
             is InkAnnotation -> annotation.intersectsLasso(bounds, pageWidth, pageHeight)
             is PlainTextAnnotation -> annotation.rotatedBounds(pageWidth, pageHeight).intersects(bounds)
             else -> annotation.normalizedBounds().intersects(bounds)
@@ -130,12 +165,14 @@ fun List<PageAnnotation>.translateSelection(
     dy: Float,
     pageWidth: Float = 1f,
     pageHeight: Float = 1f,
+    crop: NormalizedRect = FULL_PAGE,
 ): List<PageAnnotation> {
     val selected = filter { it.id in ids }
     if (selected.isEmpty()) return this
     val bounds = selected.map { it.movementBounds(pageWidth, pageHeight) }.unionBounds()
-    val safeDx = dx.coerceIn(-bounds.left, 1f - bounds.right)
-    val safeDy = dy.coerceIn(-bounds.top, 1f - bounds.bottom)
+    // Partially clipped objects can move back in, but not farther out.
+    val safeDx = dx.coerceIn(min(0f, crop.left - bounds.left), max(0f, crop.right - bounds.right))
+    val safeDy = dy.coerceIn(min(0f, crop.top - bounds.top), max(0f, crop.bottom - bounds.bottom))
     return map { annotation ->
         if (annotation.id in ids) annotation.translated(safeDx, safeDy, pageWidth, pageHeight) else annotation
     }
@@ -145,15 +182,18 @@ fun List<PageAnnotation>.duplicateSelection(
     ids: Set<String>,
     pageWidth: Float = 1f,
     pageHeight: Float = 1f,
+    crop: NormalizedRect = FULL_PAGE,
     idFactory: () -> String,
 ): List<PageAnnotation> {
     val selected = filter { it.id in ids }
     if (selected.isEmpty()) return this
     val bounds = selected.map { it.movementBounds(pageWidth, pageHeight) }.unionBounds()
-    val offset = if (bounds.right <= 1f - DUPLICATE_OFFSET && bounds.bottom <= 1f - DUPLICATE_OFFSET) {
-        DUPLICATE_OFFSET
-    } else {
-        0f
+    val offset = when {
+        bounds.right <= crop.right - DUPLICATE_OFFSET && bounds.bottom <= crop.bottom - DUPLICATE_OFFSET ->
+            DUPLICATE_OFFSET
+        crop != FULL_PAGE && bounds.left >= crop.left + DUPLICATE_OFFSET && bounds.top >= crop.top + DUPLICATE_OFFSET ->
+            -DUPLICATE_OFFSET
+        else -> 0f
     }
     return this + selected.map { it.withId(idFactory()).translated(offset, offset, pageWidth, pageHeight) }
 }

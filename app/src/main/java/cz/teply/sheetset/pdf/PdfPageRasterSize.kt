@@ -27,12 +27,17 @@ internal fun pdfPageRasterSize(
         PageFit.PAGE -> minOf(viewWidth.toFloat() / pageWidth, viewHeight.toFloat() / pageHeight)
         PageFit.WIDTH -> viewWidth.toFloat() / pageWidth
     }
-    val scale = minOf(
-        fit * zoom,
+    // At 1080 px a full A4 page needs 6.6 MP for 2x sampling. Only use
+    // that space when the existing cache still fits both neighboring pages.
+    val fitPixels = if (zoom == 1f) 7_000_000 else MAX_PAGE_RASTER_PIXELS
+    val limit = minOf(
         MAX_PAGE_RASTER_SIDE / pageWidth,
         MAX_PAGE_RASTER_SIDE / pageHeight,
-        sqrt(maxPixels / (pageWidth.toFloat() * pageHeight)),
+        sqrt(minOf(maxPixels, fitPixels) / (pageWidth.toFloat() * pageHeight)),
     )
+    // At fit, thin staff lines can fall between pixels. Average an exact 2x raster
+    // where it fits. Otherwise keep a 1:1 raster instead of resampling by a fraction.
+    val scale = if (zoom == 1f && fit * 2f <= limit) fit * 2f else minOf(fit * zoom, limit)
     return PdfPageRasterSize(
         width = (pageWidth * scale).roundToInt().coerceAtLeast(1),
         height = (pageHeight * scale).roundToInt().coerceAtLeast(1),

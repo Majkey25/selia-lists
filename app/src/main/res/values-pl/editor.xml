@@ -1,0 +1,7 @@
+<resources>
+    <string name="editor_select_hint">Dotknij adnotacji, aby ją edytować</string>
+    <string name="editor_lasso_hint">Zaznacz adnotacje prostokątem</string>
+    <string name="editor_erase_hint">Przesuń po adnotacji, aby ją usunąć</string>
+    <string name="editor_symbol_hint">Dotknij miejsca na symbol</string>
+    <string name="editor_markup_hint">Przeciągnij po fragmencie</string>
+</resources>

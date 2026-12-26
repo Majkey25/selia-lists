@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="crop_page">Przytnij stronę</string>
+    <string name="crop_hint">Przeciągnij krawędź lub róg. Oryginalny plik PDF pozostanie bez zmian.</string>
+    <string name="crop_reset">Resetuj</string>
+    <string name="crop_all">Wszystkie strony</string>
+    <string name="crop_left">Lewy margines</string>
+    <string name="crop_top">Górny margines</string>
+    <string name="crop_right">Prawy margines</string>
+    <string name="crop_bottom">Dolny margines</string>
+</resources>

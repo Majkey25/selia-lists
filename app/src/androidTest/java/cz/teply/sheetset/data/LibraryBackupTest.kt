@@ -9,6 +9,7 @@ import cz.teply.sheetset.pdf.AnnotationJson
 import cz.teply.sheetset.pdf.DocumentAnnotations
 import cz.teply.sheetset.pdf.NormalizedPoint
 import cz.teply.sheetset.pdf.NormalizedRect
+import cz.teply.sheetset.pdf.PageCrops
 import cz.teply.sheetset.pdf.PlainTextAnnotation
 import cz.teply.sheetset.pdf.TextBoxAnnotation
 import cz.teply.sheetset.pdf.MAX_TEXT_LENGTH
@@ -270,13 +271,14 @@ class LibraryBackupTest {
         val pdf = createPdf(pages = 1)
         try {
             val score = source.importPdf(PdfImport("Score.pdf", "application/pdf", pdf.length(), pdf::inputStream))
-            source.saveAnnotations(score.id, DocumentAnnotations())
+            val annotated = DocumentAnnotations(crops = PageCrops().withPage(0, NormalizedRect(0.1f, 0f, 0.8f, 1f)))
+            source.saveAnnotations(score.id, annotated)
             val archive = ByteArrayOutputStream()
             source.createBackup(archive, AppSettings(), null)
 
             val newerBackups = listOf(
                 rewriteBackupJson(archive.toByteArray(), "manifest.json") { it.put("version", 3) },
-                rewriteBackupJson(archive.toByteArray(), "annotations/${score.id}.json") { it.put("version", 5) },
+                rewriteBackupJson(archive.toByteArray(), "annotations/${score.id}.json") { it.put("version", 6) },
             )
             newerBackups.forEach { newerBackup ->
                 assertThrows(NewerBackupVersionException::class.java) {
@@ -284,8 +286,16 @@ class LibraryBackupTest {
                 }
                 assertEquals(original, LibraryRepository(restoreRoot).load())
             }
+            val badPage = rewriteBackupJson(archive.toByteArray(), "annotations/${score.id}.json") {
+                it.getJSONObject("crops").put("1", it.getJSONArray("defaultCrop"))
+            }
+            assertThrows(BackupException::class.java) {
+                runBlocking { repository.restoreBackup(badPage.inputStream()) }
+            }
+            assertEquals(original, LibraryRepository(restoreRoot).load())
             repository.restoreBackup(archive.toByteArray().inputStream())
             assertEquals(source.load(), LibraryRepository(restoreRoot).load())
+            assertEquals(annotated, LibraryRepository(restoreRoot).loadAnnotations(score.id))
         } finally {
             pdf.delete()
         }

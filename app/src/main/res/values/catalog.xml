@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clear_search">Clear search</string>
+    <string name="open_bookmarks">Bookmarks for %1$s</string>
+    <string name="score_search_hint">Try a title, label or bookmark.</string>
+    <string name="setlist_search_hint">Try a name or label.</string>
+</resources>

@@ -18,6 +18,7 @@ import cz.teply.sheetset.data.Score
 import cz.teply.sheetset.data.Setlist
 import cz.teply.sheetset.pdf.DocumentAnnotations
 import cz.teply.sheetset.pdf.PageAnnotation
+import cz.teply.sheetset.pdf.PageCrops
 import cz.teply.sheetset.pdf.PdfExporter
 import cz.teply.sheetset.pdf.PdfExportLimitException
 import cz.teply.sheetset.settings.AppSettings
@@ -69,6 +70,38 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
 
     fun importPdfs(uris: List<Uri>) = launchAction {
         uris.forEach { uri -> repository.importPdf(pdfImport(uri)) }
+    }
+
+    fun importScan(uri: Uri) = launchAction(afterRestore = true) {
+        val app = getApplication<Application>()
+        repository.importPdf(PdfImport(captureName(R.string.scan_title), "application/pdf", null) {
+            app.contentResolver.openInputStream(uri) ?: throw FileNotFoundException()
+        })
+    }
+
+    fun importPhotos(photos: List<Uri>, cameraFile: File?) = launchAction(
+        afterRestore = true,
+        onFinished = { cameraFile?.delete() },
+    ) {
+        val app = getApplication<Application>()
+        withContext(Dispatchers.IO) {
+            val pdf = File.createTempFile("photo-score-", ".pdf", app.cacheDir)
+            try {
+                pdf.outputStream().use { output ->
+                    cz.teply.sheetset.pdf.writePhotoScore(app.contentResolver, photos, output)
+                }
+                repository.importPdf(PdfImport(captureName(R.string.photo_title), "application/pdf", pdf.length()) {
+                    pdf.inputStream()
+                })
+            } finally {
+                pdf.delete()
+            }
+        }
+    }
+
+    private fun captureName(label: Int): String {
+        val timestamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss"))
+        return "${getApplication<Application>().getString(label)} $timestamp.pdf"
     }
 
     fun offerIncomingPdfs(uris: List<Uri>) {
@@ -217,12 +250,22 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
         mutableState.update { current ->
             current.mergePageAnnotations(scoreId, pageIndex, pageAnnotations)
         }
-        val result = annotationSaves.enqueue(
-            scoreId,
-            pageIndex,
-            pageAnnotations,
-            annotations,
-        )
+        val latest = state.value.reader?.loadedScore(scoreId)?.annotations ?: annotations
+        observeSave(scoreId, annotationSaves.enqueue(scoreId, pageIndex, pageAnnotations, latest))
+    }
+
+    fun saveCrops(scoreId: String, crops: PageCrops) {
+        if (restoringBackup) return
+        val reader = state.value.reader?.takeIf { it.score.id == scoreId } ?: return
+        if (reader.annotations.crops == crops) return
+        mutableState.update { current ->
+            val shown = current.reader?.takeIf { it.score.id == scoreId } ?: return@update current
+            current.copy(reader = shown.copy(annotations = shown.annotations.copy(crops = crops)))
+        }
+        observeSave(scoreId, annotationSaves.enqueue(scoreId, reader.annotations) { it.copy(crops = crops) })
+    }
+
+    private fun observeSave(scoreId: String, result: kotlinx.coroutines.Deferred<Unit>) {
         result.invokeOnCompletion { error ->
             if (error != null && error !is CancellationException) {
                 viewModelScope.launch {
@@ -352,8 +395,12 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun launchAction(action: suspend () -> Unit) {
-        if (restoringBackup) return
+    private fun launchAction(
+        afterRestore: Boolean = false,
+        onFinished: () -> Unit = {},
+        action: suspend () -> Unit,
+    ) {
+        if (restoringBackup && !afterRestore) return
         viewModelScope.launch {
             libraryMutationMutex.withLock {
                 mutableState.update { it.copy(loading = true, error = null) }
@@ -394,7 +441,7 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
             }
-        }
+        }.invokeOnCompletion { onFinished() }
     }
 
     private fun openReader(

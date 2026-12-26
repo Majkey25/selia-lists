@@ -1,7 +1,6 @@
 package cz.teply.sheetset.ui
 
 import cz.teply.sheetset.data.Bookmark
-import cz.teply.sheetset.data.LibraryCatalog
 import cz.teply.sheetset.data.Score
 import cz.teply.sheetset.data.Setlist
 import java.util.Locale
@@ -27,25 +26,26 @@ sealed interface LibraryResult {
     ) : LibraryResult
 }
 
-fun queryScores(
-    catalog: LibraryCatalog,
-    query: String,
+internal fun sortScores(
+    scores: List<Score>,
     sort: LibrarySort,
     direction: SortDirection,
-): List<LibraryResult> {
-    val scores = catalog.scores.sortedWith(sort.comparator(direction))
+): List<Score> = scores.sortedWith(sort.comparator(direction))
+
+internal fun Score.matchesTitleOrLabel(needle: String): Boolean =
+    title.contains(needle, ignoreCase = true) || labels.any { it.contains(needle, ignoreCase = true) }
+
+internal fun queryScores(scores: List<Score>, query: String): List<LibraryResult> {
     val needle = query.trim()
     if (needle.isEmpty()) return scores.map(LibraryResult::ScoreResult)
-    return scores.flatMap { score ->
-        buildList<LibraryResult> {
-            if (
-                score.title.contains(needle, ignoreCase = true) ||
-                score.labels.any { it.contains(needle, ignoreCase = true) }
-            ) {
-                add(LibraryResult.ScoreResult(score))
+    return buildList {
+        for (score in scores) {
+            if (score.matchesTitleOrLabel(needle)) add(LibraryResult.ScoreResult(score))
+            for (bookmark in score.bookmarks) {
+                if (bookmark.title.contains(needle, ignoreCase = true)) {
+                    add(LibraryResult.BookmarkResult(score, bookmark))
+                }
             }
-            score.bookmarks.filter { it.title.contains(needle, ignoreCase = true) }
-                .forEach { add(LibraryResult.BookmarkResult(score, it)) }
         }
     }
 }

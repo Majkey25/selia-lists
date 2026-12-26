@@ -1,7 +1,5 @@
 package cz.teply.sheetset.ui
 
-import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -51,7 +49,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -72,6 +69,8 @@ import kotlinx.coroutines.launch
 
 data class SheetSetActions(
     val importPdfs: (List<Uri>) -> Unit = {},
+    val importPhotos: (List<Uri>, java.io.File?) -> Unit = { _, _ -> },
+    val importScan: (Uri) -> Unit = {},
     val createSetlist: (String) -> Unit = {},
     val openScore: (Score, List<String>) -> Unit = { _, _ -> },
     val openScoreAt: (Score, Int, List<String>) -> Unit = { _, _, _ -> },
@@ -84,6 +83,7 @@ data class SheetSetActions(
     val renameBookmark: (String, String) -> Unit = { _, _ -> },
     val deleteBookmark: (String) -> Unit = {},
     val saveAnnotations: (String, Int, DocumentAnnotations) -> Unit = { _, _, _ -> },
+    val saveCrops: (String, cz.teply.sheetset.pdf.PageCrops) -> Unit = { _, _ -> },
     val exportPdf: (Uri) -> Unit = {},
     val renameScore: (String, String) -> Unit = { _, _ -> },
     val deleteScore: (String) -> Unit = {},
@@ -136,7 +136,10 @@ private fun SheetSetContent(
     var pendingRestore by rememberSaveable { mutableStateOf<Uri?>(null) }
     var setlistName by rememberSaveable { mutableStateOf("") }
     val libraryState = rememberSaveableStateHolder()
-    val context = LocalContext.current
+    val capture = rememberScoreCapture(
+        actions,
+        libraryActive = state.reader == null && selectedTab == 0 && !importOptions && !state.loading,
+    )
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val importLauncher = rememberLauncherForActivityResult(
@@ -202,9 +205,10 @@ private fun SheetSetContent(
             topBar = {
                 Column {
                     SheetHeader(
-                        actionLabel = if (selectedTab == 0) R.string.import_pdf else R.string.create,
-                        actionDescription = if (selectedTab == 0) R.string.import_pdf else R.string.create,
-                        actionIcon = if (selectedTab == 0) R.drawable.ic_upload_file_24 else R.drawable.ic_add_24,
+                        actionLabel = if (selectedTab == 0) R.string.add_score else R.string.create,
+                        actionDescription = if (selectedTab == 0) R.string.add_score else R.string.create,
+                        actionIcon = R.drawable.ic_add_24,
+                        actionEnabled = state.ready && !state.loading,
                         onMenu = { scope.launch { drawerState.open() } },
                         onAction = {
                             if (selectedTab == 0) importOptions = true
@@ -313,7 +317,10 @@ private fun SheetSetContent(
         ImportSourceSheet(
             onDismiss = { importOptions = false },
             onFiles = { importLauncher.launch(arrayOf("application/pdf")) },
-            onScan = { openSeliaScan(context) },
+            onScan = capture.scan,
+            onCamera = capture.camera,
+            onGallery = capture.gallery,
+            seliaScan = capture.seliaScan,
         )
     }
 
@@ -368,22 +375,4 @@ private fun SheetSetContent(
             },
         )
     }
-}
-
-private const val SELIA_SCAN_PACKAGE = "com.majkeylab.scanit"
-
-private fun openSeliaScan(context: Context) {
-    val launchIntent = context.packageManager.getLaunchIntentForPackage(SELIA_SCAN_PACKAGE)
-    if (launchIntent != null && runCatching { context.startActivity(launchIntent) }.isSuccess) return
-
-    val market = Intent(
-        Intent.ACTION_VIEW,
-        Uri.parse("market://details?id=$SELIA_SCAN_PACKAGE"),
-    )
-    val web = Intent(
-        Intent.ACTION_VIEW,
-        Uri.parse("https://play.google.com/store/apps/details?id=$SELIA_SCAN_PACKAGE"),
-    )
-    runCatching { context.startActivity(market) }
-        .recoverCatching { context.startActivity(web) }
 }

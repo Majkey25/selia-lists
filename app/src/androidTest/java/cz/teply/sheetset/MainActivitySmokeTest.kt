@@ -46,13 +46,13 @@ class MainActivitySmokeTest {
 
     @Test
     fun appLaunches() {
-        composeRule.onNodeWithContentDescription("Import PDF").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Add score").assertIsDisplayed()
     }
 
     @Test
     fun rootBackDoesNotFinishApp() {
         Espresso.pressBack()
 
-        composeRule.onNodeWithContentDescription("Import PDF").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Add score").assertIsDisplayed()
     }
 }

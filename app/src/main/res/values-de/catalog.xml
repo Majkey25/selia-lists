@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clear_search">Suche löschen</string>
+    <string name="open_bookmarks">Lesezeichen für %1$s</string>
+    <string name="score_search_hint">Suche nach Titel, Label oder Lesezeichen.</string>
+    <string name="setlist_search_hint">Suche nach Name oder Label.</string>
+</resources>

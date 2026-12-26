@@ -116,7 +116,9 @@ internal fun adjacentPages(reader: ReaderUiState, layout: ReaderLayout, side: In
     fun scoreAt(offset: Int): LoadedScore? =
         reader.scoreIds.getOrNull(reader.scoreIndex + offset)?.let(reader::loadedScore)
     fun LoadedScore.page(index: Int): PdfPageTarget? =
-        if (index < pageCount) PdfPageTarget(file, index, annotations.pages[index].orEmpty()) else null
+        if (index in 0 until pageCount) {
+            PdfPageTarget(file, index, annotations.pages[index].orEmpty(), annotations.crops[index])
+        } else null
     return AdjacentPages(
         previous = if (start >= step) {
             current.page(start - step + side)

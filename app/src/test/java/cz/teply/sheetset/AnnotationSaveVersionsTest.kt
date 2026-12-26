@@ -7,6 +7,8 @@ import cz.teply.sheetset.pdf.DocumentAnnotations
 import cz.teply.sheetset.pdf.InkAnnotation
 import cz.teply.sheetset.pdf.InkKind
 import cz.teply.sheetset.pdf.NormalizedPoint
+import cz.teply.sheetset.pdf.NormalizedRect
+import cz.teply.sheetset.pdf.PageCrops
 import cz.teply.sheetset.pdf.PageAnnotation
 import java.io.File
 import java.io.IOException
@@ -29,6 +31,24 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AnnotationSaveVersionsTest {
+    @Test
+    fun cropAndStrokeEditsPreserveEachOtherWhileWaitingToPersist() = runCoordinatorTest { scope ->
+        val persisted = ConcurrentHashMap<String, DocumentAnnotations>()
+        val mutex = Mutex(locked = true)
+        val coordinator = AnnotationSaveCoordinator(scope, mutex) { id, doc -> persisted[id] = doc }
+        val crops = PageCrops(NormalizedRect(0.1f, 0f, 0.8f, 1f))
+        val empty = DocumentAnnotations()
+        coordinator.enqueue("a", 0, listOf(ink("first")), empty)
+        coordinator.enqueue("a", empty) { it.copy(crops = crops) }
+        coordinator.enqueue("a", 1, listOf(ink("second")), empty)
+        mutex.unlock()
+        coordinator.awaitLatest()
+        val result = persisted.getValue("a")
+        assertEquals(crops, result.crops)
+        assertEquals(listOf("first"), result.pageIds(0))
+        assertEquals(listOf("second"), result.pageIds(1))
+    }
+
     @Test
     fun rapidSamePagePersistsLatestSnapshot() = runCoordinatorTest { scope ->
         val persisted = ConcurrentHashMap<String, DocumentAnnotations>()

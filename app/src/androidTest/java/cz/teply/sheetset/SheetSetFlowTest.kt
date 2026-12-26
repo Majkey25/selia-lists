@@ -121,21 +121,23 @@ class SheetSetFlowTest {
             }
         }
 
-        composeRule.onNodeWithText("Import PDF").assertIsDisplayed()
+        composeRule.onNodeWithText("Add score").assertIsDisplayed()
     }
 
     @Test
-    fun importSheetShowsOneFilesAndOneSeliaScanRow() {
+    fun importSheetOffersAllSources() {
         composeRule.setContent {
             SheetSetTheme {
                 SheetSetApp(LibraryUiState(), SheetSetActions())
             }
         }
 
-        composeRule.onNodeWithContentDescription("Import PDF").performClick()
+        composeRule.onNodeWithContentDescription("Add score").performClick()
 
-        composeRule.onAllNodesWithText("Files").assertCountEquals(1)
-        composeRule.onAllNodesWithText("Scan with SeliaScan").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Import PDF").assertCountEquals(1)
+        composeRule.onNodeWithText("Scan pages straight into your library as a PDF.").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Take a photo").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Choose photos").assertCountEquals(1)
     }
 
     @Test
@@ -147,9 +149,9 @@ class SheetSetFlowTest {
         }
 
         composeRule.onNodeWithContentDescription("Menu").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Import PDF").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Add score").assertIsDisplayed()
         composeRule.onAllNodesWithText("SheetSet").assertCountEquals(0)
-        composeRule.onAllNodesWithText("Import PDF").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Add score").assertCountEquals(1)
     }
 
     @Test
