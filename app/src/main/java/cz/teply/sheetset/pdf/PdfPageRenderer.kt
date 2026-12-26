@@ -38,10 +38,11 @@ internal data class PdfDetailRequest(
 internal class RenderedPdfPage(val bitmap: Bitmap, val pageWidth: Int, val pageHeight: Int) {
     val bytes: Int = bitmap.allocationByteCount
 
-    fun covers(request: PdfPageRequest, maxPixels: Int): Boolean {
+    fun covers(request: PdfPageRequest, maxPixels: Int, atPageFit: Boolean = request.zoom == 1f): Boolean {
         val needed = pdfPageRasterSize(
             pageWidth, pageHeight, request.viewWidth, request.viewHeight, request.fit, request.zoom, maxPixels,
         )
+        if (atPageFit) return bitmap.width == needed.width && bitmap.height == needed.height
         return bitmap.width >= needed.width && bitmap.height >= needed.height
     }
 }

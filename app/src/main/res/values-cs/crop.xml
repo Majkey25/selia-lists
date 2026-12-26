@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="crop_page">Oříznout stránku</string>
+    <string name="crop_hint">Táhněte za okraj nebo roh. Původní PDF zůstane beze změny.</string>
+    <string name="crop_reset">Obnovit</string>
+    <string name="crop_all">Všechny stránky</string>
+    <string name="crop_left">Levý okraj</string>
+    <string name="crop_top">Horní okraj</string>
+    <string name="crop_right">Pravý okraj</string>
+    <string name="crop_bottom">Dolní okraj</string>
+</resources>

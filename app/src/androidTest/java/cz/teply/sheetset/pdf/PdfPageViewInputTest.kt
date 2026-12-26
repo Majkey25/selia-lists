@@ -536,21 +536,41 @@ class PdfPageViewInputTest {
     }
 
     @Test
+    fun croppedHalfPageRefreshesDetailAsTheReaderMovesDown() {
+        scenario.onActivity {
+            view.layout(0, 0, 300, 450)
+            view.pageFit = PageFit.WIDTH
+            view.setHalfPagePart(0, halfPageMode = true)
+            view.showPage(source, 0, crop = NormalizedRect(.3f, 0f, .6f, 1f))
+        }
+        awaitIdle()
+        lateinit var first: Bitmap
+        scenario.onActivity {
+            first = requireNotNull(view.detailBitmap)
+            view.setHalfPagePart(1, halfPageMode = true)
+        }
+        awaitIdle()
+        scenario.onActivity {
+            assertTrue(first !== requireNotNull(view.detailBitmap))
+        }
+    }
+
+    @Test
     fun rasterFitsTheViewAndGrowsWithoutResettingViewport() {
         scenario.onActivity {
             view.layout(0, 0, 300, 300)
             view.showPage(source, 1)
         }
         awaitIdle()
-        assertEquals(300, renderedBitmap().width)
-        assertEquals(300, renderedBitmap().height)
+        assertEquals(600, renderedBitmap().width)
+        assertEquals(600, renderedBitmap().height)
         val before = viewport()
 
         scenario.onActivity { view.layout(0, 0, 500, 500) }
         awaitIdle()
 
-        assertEquals(500, renderedBitmap().width)
-        assertEquals(500, renderedBitmap().height)
+        assertEquals(1000, renderedBitmap().width)
+        assertEquals(1000, renderedBitmap().height)
         assertEquals(before, viewport())
         assertEquals(PDF_COLOR.argb, pageCenterColor())
     }

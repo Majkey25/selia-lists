@@ -33,6 +33,43 @@ import kotlinx.coroutines.withContext
 
 class PdfExporterTest {
     @Test
+    fun croppedExportPreservesOriginalAndAlignsInkOnOnlyTheChosenPage() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val source = createBlankPdf(context, pages = 2, width = 400, height = 400, staves = true)
+        val destination = File(context.cacheDir, "crop-${UUID.randomUUID()}.pdf")
+        try {
+            val before = source.sha256()
+            val stroke = InkAnnotation(
+                "m", InkKind.PEN, 0.02f, listOf(NormalizedPoint(0.35f, 0.5f), NormalizedPoint(0.65f, 0.5f)),
+            )
+            val data = DocumentAnnotations(
+                pages = mapOf(0 to listOf(stroke)),
+                crops = PageCrops().withPage(0, NormalizedRect(0.25f, 0.25f, 0.75f, 1f)),
+            )
+            PdfExporter.export(source, destination::outputStream, data, Typeface.DEFAULT)
+            assertEquals(before, source.sha256())
+            ParcelFileDescriptor.open(destination, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+                PdfRenderer(descriptor).use { renderer ->
+                    renderer.openPage(0).use { assertEquals(200 to 300, it.width to it.height) }
+                    renderer.openPage(1).use { assertEquals(400 to 400, it.width to it.height) }
+                }
+            }
+            val result = renderPdf(destination, 200, 300)
+            try {
+                // First visible stave starts at y=150 on the original. The stroke starts at y=200.
+                assertTrue(measureInk(result, NormalizedRect(0f, 0.15f, 1f, 0.28f)).first > 100)
+                assertTrue(measureInk(result, NormalizedRect(0.2f, 0.32f, 0.8f, 0.35f)).first > 100)
+                assertTrue((0 until 36).all { y -> Color.red(result.getPixel(100, y)) > 240 })
+            } finally {
+                result.recycle()
+            }
+        } finally {
+            source.delete()
+            destination.delete()
+        }
+    }
+
+    @Test
     fun transparentArrowKeepsOpacityAtTip() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val typeface = requireNotNull(ResourcesCompat.getFont(context, R.font.noto_music_regular))

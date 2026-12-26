@@ -1,28 +1,28 @@
 package cz.teply.sheetset.ui
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -39,15 +39,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cz.teply.sheetset.R
-import cz.teply.sheetset.data.LibraryCatalog
 import cz.teply.sheetset.data.MAX_LABEL_LENGTH
 import cz.teply.sheetset.data.MAX_LABELS
 import cz.teply.sheetset.data.MAX_TITLE_LENGTH
 import cz.teply.sheetset.data.Score
+
+private val scoreSortOptions = listOf(
+    SortOption(LibrarySort.TITLE, R.string.sort_title, R.drawable.ic_alphabetical_24),
+    SortOption(LibrarySort.IMPORTED, R.string.sort_imported, R.drawable.ic_download_24),
+    SortOption(LibrarySort.LAST_VIEWED, R.string.sort_last_viewed, R.drawable.ic_clock_24),
+)
 
 @Composable
 fun LibraryScreen(
@@ -62,16 +66,15 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var bookmarkScoreId by rememberSaveable { mutableStateOf<String?>(null) }
     var menuScoreId by remember { mutableStateOf<String?>(null) }
     var renameScoreId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteScore by remember { mutableStateOf<Score?>(null) }
     var labelScoreId by rememberSaveable { mutableStateOf<String?>(null) }
     var sort by rememberSaveable { mutableStateOf(LibrarySort.IMPORTED) }
     var direction by rememberSaveable { mutableStateOf(SortDirection.ASCENDING) }
-    var sortMenu by remember { mutableStateOf(false) }
-    val visibleResults = remember(scores, query, sort, direction) {
-        queryScores(LibraryCatalog(scores = scores), query, sort, direction)
-    }
+    val ordered = remember(scores, sort, direction) { sortScores(scores, sort, direction) }
+    val visibleResults = remember(ordered, query) { queryScores(ordered, query) }
     val visibleScoreIds = remember(visibleResults) { visibleResults.map { it.score.id }.distinct() }
 
     LaunchedEffect(searching) {
@@ -87,124 +90,79 @@ fun LibraryScreen(
         return
     }
     Column(modifier.fillMaxSize()) {
-        if (searching) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedTextField(
-                    modifier = Modifier.weight(1f),
-                    value = query,
-                    onValueChange = { query = it.take(MAX_TITLE_LENGTH) },
-                    label = { Text(stringResource(R.string.search_pdfs)) },
-                    singleLine = true,
-                )
-                TextButton(onClick = { onSearchingChange(false) }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-        } else {
-            val sortDescription = stringResource(
-                R.string.sort_state,
-                stringResource(
-                    when (sort) {
-                        LibrarySort.TITLE -> R.string.sort_title
-                        LibrarySort.IMPORTED -> R.string.sort_imported
-                        LibrarySort.LAST_VIEWED -> R.string.sort_last_viewed
-                    },
-                ),
-            )
-            val directionDescription = stringResource(
-                if (direction == SortDirection.ASCENDING) R.string.ascending else R.string.descending,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                Box {
-                    IconButton(
-                        modifier = Modifier.semantics { contentDescription = sortDescription },
-                        onClick = { sortMenu = true },
-                    ) {
-                        Icon(painterResource(R.drawable.ic_sort_24), contentDescription = null)
-                    }
-                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                        listOf(
-                            LibrarySort.TITLE to R.string.sort_title,
-                            LibrarySort.IMPORTED to R.string.sort_imported,
-                            LibrarySort.LAST_VIEWED to R.string.sort_last_viewed,
-                        ).forEach { (option, label) ->
-                            DropdownMenuItem(
-                                text = { Text(stringResource(label)) },
-                                onClick = { sort = option; sortMenu = false },
-                            )
-                        }
-                    }
-                }
-                IconButton(
-                    modifier = Modifier.semantics { contentDescription = directionDescription },
-                    onClick = {
-                        direction = if (direction == SortDirection.ASCENDING) {
-                            SortDirection.DESCENDING
-                        } else {
-                            SortDirection.ASCENDING
-                        }
-                    },
-                ) {
-                    Icon(
-                        painterResource(
-                            if (direction == SortDirection.ASCENDING) {
-                                R.drawable.ic_arrow_up_24
-                            } else {
-                                R.drawable.ic_arrow_down_24
-                            },
-                        ),
-                        contentDescription = null,
-                    )
-                }
-                val searchDescription = stringResource(R.string.search_pdfs)
-                IconButton(
-                    modifier = Modifier.semantics { contentDescription = searchDescription },
-                    onClick = { onSearchingChange(true) },
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_search_24),
-                        contentDescription = null,
-                    )
-                }
-            }
-        }
+        CatalogToolbar(
+            options = scoreSortOptions,
+            sort = sort,
+            direction = direction,
+            onSort = { sort = it },
+            onDirection = { direction = it },
+            searchLabel = R.string.search_pdfs,
+            searching = searching,
+            onSearchingChange = onSearchingChange,
+            query = query,
+            onQuery = { query = it },
+        )
         if (visibleResults.isEmpty()) {
-            AppEmptyState(R.string.no_search_results, R.string.search_pdfs)
+            AppEmptyState(R.string.no_search_results, R.string.score_search_hint)
         } else {
-            LazyColumn(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
+            LazyColumn(contentPadding = PaddingValues(horizontal = 20.dp)) {
                 itemsIndexed(
                     visibleResults,
                     key = { _, result -> result.key },
                 ) { index, result ->
                     when (result) {
-                        is LibraryResult.ScoreResult -> ScoreRow(
-                            score = result.score,
-                            index = index,
-                            expanded = menuScoreId == result.score.id,
-                            onOpen = { onOpen(it, visibleScoreIds) },
-                            onMore = { menuScoreId = result.score.id },
-                            onDismissMenu = { menuScoreId = null },
-                            onRename = { menuScoreId = null; renameScoreId = result.score.id },
-                            onLabels = { menuScoreId = null; labelScoreId = result.score.id },
-                            onDelete = { menuScoreId = null; deleteScore = result.score },
-                        )
-                        is LibraryResult.BookmarkResult -> BookmarkRow(
-                            result = result,
-                            onOpen = { onOpenBookmark(result.score, result.bookmark.pageIndex, visibleScoreIds) },
-                        )
+                        is LibraryResult.ScoreResult -> {
+                            val score = result.score
+                            CatalogRow(
+                                index = index,
+                                title = score.title,
+                                detail = if (score.lastPageIndex > 0) {
+                                    stringResource(R.string.pdf_page, score.lastPageIndex + 1, score.pageCount)
+                                } else {
+                                    pluralStringResource(R.plurals.page_count, score.pageCount, score.pageCount)
+                                },
+                                labels = score.labels,
+                                expanded = menuScoreId == score.id,
+                                onOpen = { onOpen(score, visibleScoreIds) },
+                                onMore = { menuScoreId = score.id },
+                                onDismissMenu = { menuScoreId = null },
+                                onRename = { menuScoreId = null; renameScoreId = score.id },
+                                onLabels = { menuScoreId = null; labelScoreId = score.id },
+                                onDelete = { menuScoreId = null; deleteScore = score },
+                            ) {
+                                if (score.bookmarks.isNotEmpty()) {
+                                    IconButton(onClick = { bookmarkScoreId = score.id }) {
+                                        Icon(
+                                            painterResource(R.drawable.ic_bookmark_24),
+                                            contentDescription = stringResource(R.string.open_bookmarks, score.title),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        is LibraryResult.BookmarkResult -> {
+                            BookmarkRow(result) {
+                                onOpenBookmark(result.score, result.bookmark.pageIndex, visibleScoreIds)
+                            }
+                            HorizontalDivider()
+                        }
                     }
-                    HorizontalDivider()
                 }
             }
         }
     }
-    scores.firstOrNull { it.id == renameScoreId }?.let { score ->
+    fun scoreById(id: String?) = if (id == null) null else scores.firstOrNull { it.id == id }
+    scoreById(bookmarkScoreId)?.let { score ->
+        BookmarkPicker(
+            score = score,
+            onOpen = { page ->
+                bookmarkScoreId = null
+                onOpenBookmark(score, page, visibleScoreIds)
+            },
+            onDismiss = { bookmarkScoreId = null },
+        )
+    }
+    scoreById(renameScoreId)?.let { score ->
         NameDialog(
             title = stringResource(R.string.rename_score),
             label = stringResource(R.string.name),
@@ -216,12 +174,13 @@ fun LibraryScreen(
     deleteScore?.let { score ->
         ConfirmDeleteDialog(
             title = stringResource(R.string.delete_score),
+            target = score.title,
             message = stringResource(R.string.delete_score_message),
             onDismiss = { deleteScore = null },
             onConfirm = { onDelete(score.id); deleteScore = null },
         )
     }
-    scores.firstOrNull { it.id == labelScoreId }?.let { score ->
+    scoreById(labelScoreId)?.let { score ->
         LabelsDialog(
             initialLabels = score.labels,
             onDismiss = { labelScoreId = null },
@@ -231,70 +190,26 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun ScoreRow(
-    score: Score,
-    index: Int,
-    expanded: Boolean,
-    onOpen: (Score) -> Unit,
-    onMore: () -> Unit,
-    onDismissMenu: () -> Unit,
-    onRename: () -> Unit,
-    onLabels: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val more = stringResource(R.string.more_options)
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable { onOpen(score) }.padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            (index + 1).toString().padStart(2, '0'),
-            modifier = Modifier.width(32.dp),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Column(Modifier.weight(1f)) {
-            Text(score.title, style = MaterialTheme.typography.titleMedium)
-            Text(
-                pluralStringResource(R.plurals.page_count, score.pageCount, score.pageCount),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (score.labels.isNotEmpty()) {
-                Text(
-                    score.labels.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+private fun BookmarkPicker(score: Score, onOpen: (Int) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(painterResource(R.drawable.ic_bookmark_24), contentDescription = null) },
+        title = { Text(score.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                items(score.bookmarks, key = { it.id }) { bookmark ->
+                    ListItem(
+                        modifier = Modifier.clickable { onOpen(bookmark.pageIndex) },
+                        headlineContent = { Text(bookmark.title) },
+                        supportingContent = { Text(stringResource(R.string.bookmark_page, bookmark.pageIndex + 1)) },
+                    )
+                }
             }
-        }
-        Box {
-            IconButton(
-                modifier = Modifier.semantics { contentDescription = more },
-                onClick = onMore,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_more_vert_24),
-                    contentDescription = null,
-                )
-            }
-            DropdownMenu(expanded = expanded, onDismissRequest = onDismissMenu) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.rename)) },
-                    onClick = onRename,
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.labels)) },
-                    onClick = onLabels,
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.delete)) },
-                    onClick = onDelete,
-                )
-            }
-        }
-    }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+    )
 }
 
 @Composable
@@ -305,24 +220,17 @@ internal fun AppEmptyState(
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
-            modifier = Modifier.widthIn(max = 320.dp)
-                .padding(horizontal = 24.dp, vertical = 72.dp),
+            modifier = Modifier.widthIn(max = 320.dp).verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 40.dp),
             horizontalAlignment = Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(
-                Modifier.size(width = 44.dp, height = 58.dp)
-                    .border(1.dp, MaterialTheme.colorScheme.onSurface),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    Modifier.width(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    repeat(3) { HorizontalDivider() }
-                }
+            val icon = when (title) {
+                R.string.no_search_results -> R.drawable.ic_search_24
+                R.string.no_setlists, R.string.no_scores_in_setlist -> R.drawable.ic_setlist_24
+                else -> R.drawable.ic_pdf_24
             }
-            Spacer(Modifier.size(4.dp))
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(36.dp))
             Text(stringResource(title), style = MaterialTheme.typography.headlineSmall)
             Text(
                 stringResource(message),
@@ -340,7 +248,7 @@ private fun BookmarkRow(result: LibraryResult.BookmarkResult, onOpen: () -> Unit
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(painterResource(R.drawable.ic_view_module_24), contentDescription = null)
+        Icon(painterResource(R.drawable.ic_bookmark_24), contentDescription = null, modifier = Modifier.width(28.dp))
         Column(Modifier.weight(1f)) {
             Text(result.bookmark.title, style = MaterialTheme.typography.titleMedium)
             Text(
@@ -418,6 +326,7 @@ internal fun NameDialog(
 @Composable
 internal fun ConfirmDeleteDialog(
     title: String,
+    target: String,
     message: String,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
@@ -425,9 +334,16 @@ internal fun ConfirmDeleteDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { Text(message) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(target, style = MaterialTheme.typography.titleMedium)
+                Text(message)
+            }
+        },
         confirmButton = {
-            TextButton(onClick = onConfirm) { Text(stringResource(R.string.delete)) }
+            TextButton(onClick = onConfirm) {
+                Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+            }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }

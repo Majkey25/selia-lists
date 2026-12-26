@@ -44,6 +44,7 @@ import androidx.test.espresso.Espresso
 import cz.teply.sheetset.data.LibraryCatalog
 import cz.teply.sheetset.data.Score
 import cz.teply.sheetset.pdf.DocumentAnnotations
+import cz.teply.sheetset.pdf.FULL_PAGE
 import cz.teply.sheetset.pdf.MAX_TEXT_LENGTH
 import cz.teply.sheetset.pdf.NormalizedRect
 import cz.teply.sheetset.pdf.PdfPageView
@@ -243,6 +244,48 @@ class ReaderWorkflowRegressionTest {
             annotation.assertIsDisplayed()
         } finally {
             second.file.delete()
+        }
+    }
+
+    @Test
+    fun cropByDraggingAndResetOnePageWithoutChangingTheOthers() {
+        var current by mutableStateOf(reader())
+        val context = composeRule.activity
+        composeRule.setContent {
+            SheetSetTheme {
+                ReaderScreen(
+                    current, AppSettings(autoHideControls = false), WindowLayout.COMPACT,
+                    SheetSetActions(saveCrops = { _, crops ->
+                        current = current.copy(annotations = current.annotations.copy(crops = crops))
+                    }),
+                )
+            }
+        }
+        val leftLabel = context.getString(R.string.crop_left)
+        fun openCrop() {
+            composeRule.onNodeWithContentDescription(context.getString(R.string.reader_tab_tools)).performClick()
+            composeRule.onNodeWithText(context.getString(R.string.crop_page)).performClick()
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.onAllNodesWithContentDescription(leftLabel).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        openCrop()
+        val overlay = composeRule.onNodeWithTag("crop-overlay")
+        val left = composeRule.onNodeWithContentDescription(leftLabel).fetchSemanticsNode().boundsInRoot.center
+        val start = left - overlay.fetchSemanticsNode().boundsInRoot.topLeft
+        overlay.performTouchInput { swipe(start, center, durationMillis = 300) }
+        composeRule.onNodeWithText(context.getString(R.string.crop_all)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.apply)).performClick()
+        val firstCrop = composeRule.runOnIdle { current.annotations.crops[0] }
+        assertTrue(firstCrop.left > 0.05f)
+        assertEquals(firstCrop, current.annotations.crops[1])
+
+        openCrop()
+        composeRule.onNodeWithText(context.getString(R.string.crop_reset)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.apply)).performClick()
+        composeRule.runOnIdle {
+            assertEquals(FULL_PAGE, current.annotations.crops[0])
+            assertEquals(firstCrop, current.annotations.crops[1])
         }
     }
 

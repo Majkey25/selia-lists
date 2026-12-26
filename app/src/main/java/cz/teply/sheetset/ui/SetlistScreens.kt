@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,13 +27,10 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -71,7 +69,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import cz.teply.sheetset.R
-import cz.teply.sheetset.data.MAX_TITLE_LENGTH
 import cz.teply.sheetset.data.Score
 import cz.teply.sheetset.data.Setlist
 import kotlinx.coroutines.Job
@@ -111,6 +108,11 @@ private fun List<String>.toSetlistEntries(): List<SetlistScoreEntry> =
 private fun <T> List<T>.moved(fromIndex: Int, toIndex: Int): List<T> =
     toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
 
+private val setlistSortOptions = listOf(
+    SortOption(SetlistSort.TITLE, R.string.sort_title, R.drawable.ic_alphabetical_24),
+    SortOption(SetlistSort.CREATED, R.string.sort_created, R.drawable.ic_clock_24),
+)
+
 @Composable
 fun SetlistsScreen(
     setlists: List<Setlist>,
@@ -121,14 +123,13 @@ fun SetlistsScreen(
     modifier: Modifier = Modifier,
 ) {
     var menuSetlistId by remember { mutableStateOf<String?>(null) }
-    var renameSetlist by remember { mutableStateOf<Setlist?>(null) }
+    var renameSetlistId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteSetlist by remember { mutableStateOf<Setlist?>(null) }
-    var labelSetlist by remember { mutableStateOf<Setlist?>(null) }
+    var labelSetlistId by rememberSaveable { mutableStateOf<String?>(null) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(SetlistSort.CREATED) }
     var direction by rememberSaveable { mutableStateOf(SortDirection.ASCENDING) }
-    var sortMenu by remember { mutableStateOf(false) }
     if (setlists.isEmpty()) {
         AppEmptyState(
             R.string.no_setlists,
@@ -137,217 +138,84 @@ fun SetlistsScreen(
         )
         return
     }
-    val visibleSetlists = remember(setlists, query, sort, direction) {
+    val ordered = remember(setlists, sort, direction) { sortSetlists(setlists, sort, direction) }
+    val visibleSetlists = remember(ordered, query) {
         val needle = query.trim()
-        sortSetlists(
-            setlists.filter { setlist ->
-                needle.isEmpty() ||
-                    setlist.name.contains(needle, ignoreCase = true) ||
-                    setlist.labels.any { it.contains(needle, ignoreCase = true) }
-            },
-            sort,
-            direction,
-        )
+        if (needle.isEmpty()) ordered else ordered.filter { setlist ->
+            setlist.name.contains(needle, ignoreCase = true) ||
+                setlist.labels.any { it.contains(needle, ignoreCase = true) }
+        }
     }
     Column(modifier.fillMaxSize()) {
-        if (searching) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedTextField(
-                    modifier = Modifier.weight(1f),
-                    value = query,
-                    onValueChange = { query = it.take(MAX_TITLE_LENGTH) },
-                    label = { Text(stringResource(R.string.search_setlists)) },
-                    singleLine = true,
-                )
-                TextButton(onClick = { searching = false; query = "" }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-        } else {
-            val sortDescription = stringResource(
-                R.string.sort_state,
-                stringResource(
-                    if (sort == SetlistSort.TITLE) R.string.sort_title else R.string.sort_created,
-                ),
-            )
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                Box {
-                    IconButton(onClick = { sortMenu = true }) {
-                        Icon(painterResource(R.drawable.ic_sort_24), sortDescription)
-                    }
-                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                        listOf(
-                            SetlistSort.TITLE to R.string.sort_title,
-                            SetlistSort.CREATED to R.string.sort_created,
-                        ).forEach { (option, label) ->
-                            DropdownMenuItem(
-                                text = { Text(stringResource(label)) },
-                                onClick = { sort = option; sortMenu = false },
-                            )
-                        }
-                    }
-                }
-                IconButton(
-                    onClick = {
-                        direction = if (direction == SortDirection.ASCENDING) {
-                            SortDirection.DESCENDING
-                        } else {
-                            SortDirection.ASCENDING
-                        }
-                    },
-                ) {
-                    Icon(
-                        painterResource(
-                            if (direction == SortDirection.ASCENDING) {
-                                R.drawable.ic_arrow_up_24
-                            } else {
-                                R.drawable.ic_arrow_down_24
-                            },
-                        ),
-                        stringResource(
-                            if (direction == SortDirection.ASCENDING) {
-                                R.string.ascending
-                            } else {
-                                R.string.descending
-                            },
-                        ),
-                    )
-                }
-                IconButton(onClick = { searching = true }) {
-                    Icon(
-                        painterResource(R.drawable.ic_search_24),
-                        stringResource(R.string.search_setlists),
-                    )
-                }
-            }
-        }
+        CatalogToolbar(
+            options = setlistSortOptions,
+            sort = sort,
+            direction = direction,
+            onSort = { sort = it },
+            onDirection = { direction = it },
+            searchLabel = R.string.search_setlists,
+            searching = searching,
+            onSearchingChange = {
+                searching = it
+                if (!it) query = ""
+            },
+            query = query,
+            onQuery = { query = it },
+        )
         if (visibleSetlists.isEmpty()) {
             AppEmptyState(
                 R.string.no_search_results,
-                R.string.search_setlists,
+                R.string.setlist_search_hint,
                 Modifier.weight(1f),
             )
         } else {
             LazyColumn(
                 Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp),
             ) {
                 itemsIndexed(visibleSetlists, key = { _, setlist -> setlist.id }) { index, setlist ->
-                    SetlistRow(
-                        setlist = setlist,
+                    CatalogRow(
                         index = index,
+                        title = setlist.name,
+                        detail = pluralStringResource(R.plurals.score_count, setlist.scoreIds.size, setlist.scoreIds.size),
+                        labels = setlist.labels,
                         expanded = menuSetlistId == setlist.id,
-                        onOpen = onOpen,
+                        onOpen = { onOpen(setlist) },
                         onMore = { menuSetlistId = setlist.id },
                         onDismissMenu = { menuSetlistId = null },
-                        onRename = { menuSetlistId = null; renameSetlist = setlist },
-                        onLabels = { menuSetlistId = null; labelSetlist = setlist },
+                        onRename = { menuSetlistId = null; renameSetlistId = setlist.id },
+                        onLabels = { menuSetlistId = null; labelSetlistId = setlist.id },
                         onDelete = { menuSetlistId = null; deleteSetlist = setlist },
                     )
-                    HorizontalDivider()
                 }
             }
         }
     }
-    renameSetlist?.let { setlist ->
+    fun setlistById(id: String?) = if (id == null) null else setlists.firstOrNull { it.id == id }
+    setlistById(renameSetlistId)?.let { setlist ->
         NameDialog(
             title = stringResource(R.string.rename_setlist),
             label = stringResource(R.string.setlist_name),
             initialValue = setlist.name,
-            onDismiss = { renameSetlist = null },
-            onSave = { onRename(setlist.id, it); renameSetlist = null },
+            onDismiss = { renameSetlistId = null },
+            onSave = { onRename(setlist.id, it); renameSetlistId = null },
         )
     }
     deleteSetlist?.let { setlist ->
         ConfirmDeleteDialog(
             title = stringResource(R.string.delete_setlist),
+            target = setlist.name,
             message = stringResource(R.string.delete_setlist_message),
             onDismiss = { deleteSetlist = null },
             onConfirm = { onDelete(setlist.id); deleteSetlist = null },
         )
     }
-    labelSetlist?.let { setlist ->
+    setlistById(labelSetlistId)?.let { setlist ->
         LabelsDialog(
             initialLabels = setlist.labels,
-            onDismiss = { labelSetlist = null },
-            onSave = { onLabels(setlist.id, it); labelSetlist = null },
+            onDismiss = { labelSetlistId = null },
+            onSave = { onLabels(setlist.id, it); labelSetlistId = null },
         )
-    }
-}
-
-@Composable
-private fun SetlistRow(
-    setlist: Setlist,
-    index: Int,
-    expanded: Boolean,
-    onOpen: (Setlist) -> Unit,
-    onMore: () -> Unit,
-    onDismissMenu: () -> Unit,
-    onRename: () -> Unit,
-    onLabels: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val more = stringResource(R.string.more_options)
-    Row(
-        Modifier.fillMaxWidth().clickable { onOpen(setlist) }.padding(vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            (index + 1).toString().padStart(2, '0'),
-            modifier = Modifier.width(44.dp),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Column(Modifier.weight(1f)) {
-            Text(setlist.name, style = MaterialTheme.typography.titleMedium)
-            Text(
-                pluralStringResource(
-                    R.plurals.score_count,
-                    setlist.scoreIds.size,
-                    setlist.scoreIds.size,
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (setlist.labels.isNotEmpty()) {
-                Text(
-                    setlist.labels.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Box {
-            IconButton(
-                modifier = Modifier.semantics { contentDescription = more },
-                onClick = onMore,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_more_vert_24),
-                    contentDescription = null,
-                )
-            }
-            DropdownMenu(expanded = expanded, onDismissRequest = onDismissMenu) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.rename)) },
-                    onClick = onRename,
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.labels)) },
-                    onClick = onLabels,
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.delete)) },
-                    onClick = onDelete,
-                )
-            }
-        }
     }
 }
 
@@ -483,21 +351,24 @@ fun SetlistDetail(
     }
     val detail: @Composable (Modifier) -> Unit = { contentModifier ->
         Column(contentModifier.fillMaxSize()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            FlowRow(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Button(
                     enabled = editing || interactionEnabled,
                     shape = MaterialTheme.shapes.small,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     onClick = { if (editing) exitEditing() else addDialog = true },
                 ) {
-                    if (editing) {
-                        Icon(painterResource(R.drawable.ic_done_24), contentDescription = null)
-                    }
+                    Icon(
+                        painterResource(if (editing) R.drawable.ic_done_24 else R.drawable.ic_add_24),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
                     Text(
                         stringResource(if (editing) R.string.done else R.string.add_pdfs),
-                        modifier = if (editing) Modifier.padding(start = 8.dp) else Modifier,
+                        modifier = Modifier.padding(start = 6.dp),
                     )
                 }
                 if (editing || setlist.scoreIds.isNotEmpty()) {
@@ -505,7 +376,15 @@ fun SetlistDetail(
                         enabled = interactionEnabled,
                         onClick = { if (editing) addDialog = true else editing = true },
                     ) {
-                        Text(stringResource(if (editing) R.string.add_pdfs else R.string.edit_order))
+                        Icon(
+                            painterResource(if (editing) R.drawable.ic_add_24 else R.drawable.ic_drag_handle_24),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            stringResource(if (editing) R.string.add_pdfs else R.string.edit_order),
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
                     }
                 }
             }
@@ -721,7 +600,7 @@ private fun SetlistScoreRow(
                 onClick = { actions.removeScore(setlist, index) },
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_delete_24),
+                    painter = painterResource(R.drawable.ic_remove_24),
                     contentDescription = null,
                 )
             }
@@ -741,8 +620,14 @@ private fun AddScoresDialog(
             restore = { it.toMutableStateList() },
         ),
     ) { mutableStateListOf<String>() }
+    var query by rememberSaveable { mutableStateOf("") }
+    val matches = remember(scores, query) {
+        val needle = query.trim()
+        if (needle.isEmpty()) scores else scores.filter { it.matchesTitleOrLabel(needle) }
+    }
     val scoreIds = remember(scores) { scores.mapTo(mutableSetOf(), Score::id) }
     val currentSelection = selected.filter(scoreIds::contains)
+    val order = currentSelection.withIndex().associate { it.value to it.index + 1 }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.add_pdfs)) },
@@ -750,26 +635,38 @@ private fun AddScoresDialog(
             if (scores.isEmpty()) {
                 Text(stringResource(R.string.import_first))
             } else {
-                LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                    itemsIndexed(scores, key = { _, score -> score.id }) { _, score ->
-                        Row(
-                            Modifier.fillMaxWidth().toggleable(
-                                value = score.id in selected,
-                                role = Role.Checkbox,
-                                onValueChange = { checked ->
-                                    if (checked) {
-                                        if (score.id !in selected) selected.add(score.id)
-                                    } else selected.remove(score.id)
-                                },
-                            ).padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Checkbox(
-                                checked = score.id in selected,
-                                onCheckedChange = null,
-                            )
-                            Text(score.title)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CatalogSearchField(query, { query = it }, R.string.search_pdfs, Modifier.fillMaxWidth())
+                    if (matches.isEmpty()) {
+                        Text(stringResource(R.string.no_search_results))
+                    } else {
+                        LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                            itemsIndexed(matches, key = { _, score -> score.id }) { _, score ->
+                                val position = order[score.id]
+                                Row(
+                                    Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                                        value = position != null,
+                                        role = Role.Checkbox,
+                                        onValueChange = { checked ->
+                                            if (checked) {
+                                                if (score.id !in selected) selected.add(score.id)
+                                            } else selected.remove(score.id)
+                                        },
+                                    ).padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Checkbox(checked = position != null, onCheckedChange = null)
+                                    Text(score.title, modifier = Modifier.weight(1f))
+                                    if (position != null) {
+                                        Text(
+                                            position.toString(),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

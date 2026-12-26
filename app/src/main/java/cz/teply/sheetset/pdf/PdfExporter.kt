@@ -1,7 +1,9 @@
 package cz.teply.sheetset.pdf
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
@@ -65,28 +67,35 @@ object PdfExporter {
                 val budget = PdfExportBudget(runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory()))
                 repeat(renderer.pageCount) { index ->
                     context.ensureActive()
-                    renderer.openPage(index).use { page -> budget.include(page.width, page.height) }
+                    renderer.openPage(index).use { page ->
+                        val (width, height) = page.outputSize(annotations.crops[index])
+                        budget.include(width, height)
+                    }
                 }
                 val document = PdfDocument()
                 try {
                     repeat(renderer.pageCount) { index ->
                         context.ensureActive()
                         renderer.openPage(index).use { page ->
-                            val bitmap = renderPage(page)
+                            val crop = annotations.crops[index]
+                            val (width, height) = page.outputSize(crop)
+                            val bitmap = renderPage(page, crop, width, height)
                             try {
                                 val outputPage = document.startPage(
-                                    PdfDocument.PageInfo.Builder(page.width, page.height, index + 1).create(),
+                                    PdfDocument.PageInfo.Builder(width, height, index + 1).create(),
                                 )
                                 try {
-                                    val bounds = RectF(0f, 0f, page.width.toFloat(), page.height.toFloat())
+                                    val bounds = RectF(0f, 0f, width.toFloat(), height.toFloat())
+                                    val marks = annotations.pages[index].orEmpty()
+                                    if (crop != FULL_PAGE && marks.isNotEmpty()) {
+                                        // Flatten only the visible area. A PDF clip alone would retain hidden text.
+                                        val canvas = Canvas(bitmap)
+                                        val original = crop.originalBounds(bitmap.width, bitmap.height)
+                                        marks.forEach { AnnotationRenderer.draw(canvas, it, original, symbolTypeface) }
+                                    }
                                     outputPage.canvas.drawBitmap(bitmap, null, bounds, null)
-                                    annotations.pages[index].orEmpty().forEach { annotation ->
-                                        AnnotationRenderer.draw(
-                                            outputPage.canvas,
-                                            annotation,
-                                            bounds,
-                                            symbolTypeface,
-                                        )
+                                    if (crop == FULL_PAGE) marks.forEach {
+                                        AnnotationRenderer.draw(outputPage.canvas, it, bounds, symbolTypeface)
                                     }
                                 } finally {
                                     document.finishPage(outputPage)
@@ -109,15 +118,33 @@ object PdfExporter {
         }
     }
 
-    private fun renderPage(page: PdfRenderer.Page): Bitmap {
-        val (width, height) = renderSize(page.width, page.height)
-        return createBitmap(
-            width,
-            height,
-            Bitmap.Config.ARGB_8888,
-        ).also { bitmap ->
+    private fun PdfRenderer.Page.outputSize(crop: NormalizedRect): Pair<Int, Int> =
+        (width * (crop.right - crop.left)).roundToInt().coerceAtLeast(1) to
+            (height * (crop.bottom - crop.top)).roundToInt().coerceAtLeast(1)
+
+    private fun NormalizedRect.originalBounds(width: Int, height: Int): RectF {
+        val w = width / (right - left)
+        val h = height / (bottom - top)
+        return RectF(-left * w, -top * h, (1f - left) * w, (1f - top) * h)
+    }
+
+    private fun renderPage(page: PdfRenderer.Page, crop: NormalizedRect, width: Int, height: Int): Bitmap {
+        val (w, h) = renderSize(width, height)
+        val transform = if (crop == FULL_PAGE) null else Matrix().apply {
+            setRectToRect(
+                RectF(0f, 0f, page.width.toFloat(), page.height.toFloat()),
+                crop.originalBounds(w, h),
+                Matrix.ScaleToFit.FILL,
+            )
+        }
+        val bitmap = createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        try {
             bitmap.eraseColor(Color.WHITE)
-            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+            page.render(bitmap, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+            return bitmap
+        } catch (failure: Throwable) {
+            bitmap.recycle()
+            throw failure
         }
     }
 

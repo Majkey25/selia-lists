@@ -242,7 +242,8 @@ private fun validateStaging(staging: File): BackupMetadata {
 }
 
 private fun validateAnnotationPages(raw: String, pageCount: Int) {
-    if (AnnotationJson.decode(raw).pages.keys.any { it !in 0 until pageCount }) {
+    val annotations = AnnotationJson.decode(raw)
+    if (annotations.pages.keys.any { it !in 0 until pageCount } || annotations.crops.pages.keys.any { it >= pageCount }) {
         throw BackupException("Backup contains annotations outside PDF pages")
     }
 }

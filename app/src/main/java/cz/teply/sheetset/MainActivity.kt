@@ -87,6 +87,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun appActions() = SheetSetActions(
         importPdfs = viewModel::importPdfs,
+        importPhotos = viewModel::importPhotos,
+        importScan = viewModel::importScan,
         createSetlist = viewModel::createSetlist,
         openScore = viewModel::openScore,
         openScoreAt = viewModel::openScoreAt,
@@ -99,6 +101,7 @@ class MainActivity : AppCompatActivity() {
         renameBookmark = viewModel::renameBookmark,
         deleteBookmark = viewModel::deleteBookmark,
         saveAnnotations = viewModel::saveAnnotations,
+        saveCrops = viewModel::saveCrops,
         exportPdf = viewModel::exportPdf,
         renameScore = viewModel::renameScore,
         deleteScore = viewModel::deleteScore,

@@ -4,6 +4,8 @@ package cz.teply.sheetset.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,6 +64,7 @@ fun SheetHeader(
     actionLabel: Int,
     actionDescription: Int,
     @DrawableRes actionIcon: Int,
+    actionEnabled: Boolean = true,
     onMenu: () -> Unit,
     onAction: () -> Unit,
 ) {
@@ -89,6 +92,7 @@ fun SheetHeader(
                     )
                 }
                 TextButton(
+                    enabled = actionEnabled,
                     modifier = Modifier.height(48.dp).semantics {
                         contentDescription = resolvedActionDescription
                     },
@@ -162,35 +166,43 @@ fun ImportSourceSheet(
     onDismiss: () -> Unit,
     onFiles: () -> Unit,
     onScan: () -> Unit,
+    onCamera: () -> Unit,
+    onGallery: () -> Unit,
+    seliaScan: Boolean,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Text(
-            text = stringResource(R.string.import_pdf),
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-            style = MaterialTheme.typography.headlineSmall,
-        )
-        ListItem(
-            modifier = Modifier.clickable {
-                onDismiss()
-                onFiles()
-            },
-            headlineContent = { Text(stringResource(R.string.files)) },
-            supportingContent = { Text(stringResource(R.string.files_hint)) },
-            leadingContent = {
-                Icon(painterResource(R.drawable.ic_folder_open_24), contentDescription = null)
-            },
-        )
-        ListItem(
-            modifier = Modifier.clickable {
-                onDismiss()
-                onScan()
-            },
-            headlineContent = { Text(stringResource(R.string.scan_with_scanit)) },
-            supportingContent = { Text(stringResource(R.string.scan_with_scanit_hint)) },
-            leadingContent = {
-                Icon(painterResource(R.drawable.ic_scan_document_24), contentDescription = null)
-            },
-        )
-        Spacer(Modifier.navigationBarsPadding())
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        androidx.compose.foundation.layout.Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text(
+                text = stringResource(R.string.add_score),
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                style = MaterialTheme.typography.headlineSmall,
+            )
+            ImportOption(R.string.import_pdf, R.string.files_hint, R.drawable.ic_folder_open_24, onDismiss, onFiles)
+            ImportOption(
+                if (seliaScan) R.string.scan_with_scanit else R.string.scan_document,
+                R.string.scan_with_scanit_hint, R.drawable.ic_scan_document_24, onDismiss, onScan,
+            )
+            ImportOption(R.string.take_photo, R.string.camera_hint, R.drawable.ic_camera_24, onDismiss, onCamera)
+            ImportOption(R.string.from_gallery, R.string.gallery_hint, R.drawable.ic_gallery_24, onDismiss, onGallery)
+            Spacer(Modifier.navigationBarsPadding())
+        }
     }
+}
+
+@Composable
+private fun ImportOption(title: Int, hint: Int, @DrawableRes icon: Int, dismiss: () -> Unit, launch: () -> Unit) {
+    ListItem(
+        modifier = Modifier.clickable(role = Role.Button) {
+            dismiss()
+            launch()
+        },
+        headlineContent = { Text(stringResource(title)) },
+        supportingContent = { Text(stringResource(hint)) },
+        leadingContent = {
+            Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.primary)
+        },
+    )
 }

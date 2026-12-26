@@ -23,8 +23,8 @@ internal data class ObjectToolMetadata(
 
 internal val objectToolMetadata = PERSISTED_OBJECT_TOOLS.map { persisted ->
     val (label, icon) = when (persisted.readerTool) {
-        ReaderTool.SELECT -> R.string.select to R.drawable.ic_gesture_24
-        ReaderTool.LASSO -> R.string.lasso to R.drawable.ic_select_24
+        ReaderTool.SELECT -> R.string.select to R.drawable.ic_select_24
+        ReaderTool.LASSO -> R.string.lasso to R.drawable.ic_box_select_24
         ReaderTool.TEXT_BOX -> R.string.plain_text_tool to R.drawable.ic_text_fields_24
         ReaderTool.SYMBOL -> R.string.musical_symbol to R.drawable.ic_music_note_24
         ReaderTool.UNDERLINE -> R.string.underline to R.drawable.ic_underline_24
@@ -40,6 +40,18 @@ internal val objectToolMetadata = PERSISTED_OBJECT_TOOLS.map { persisted ->
 
 internal fun objectToolMetadata(id: String): ObjectToolMetadata? =
     objectToolMetadata.firstOrNull { it.id == id }
+
+/** Reserve the last button for the menu. Keep the active tool and text shortcut in reach. */
+internal fun visibleObjectTools(
+    ordered: List<ObjectToolMetadata>,
+    slots: Int,
+    active: ReaderTool,
+): List<ObjectToolMetadata> {
+    if (ordered.size <= slots) return ordered
+    val pinned = ordered.filter { it.tool == active || it.tool == ReaderTool.TEXT_BOX }
+    val others = ordered.filterNot(pinned::contains).take(slots - 1 - pinned.size)
+    return ordered.filter { it in pinned || it in others }
+}
 
 internal fun ReaderDefaultTool.requestedReaderTool(): ReaderTool = when (this) {
     ReaderDefaultTool.VIEW -> ReaderTool.SELECT

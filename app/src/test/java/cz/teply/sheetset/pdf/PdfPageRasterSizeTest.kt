@@ -7,14 +7,26 @@ import org.junit.Test
 
 class PdfPageRasterSizeTest {
     @Test
-    fun portraitPageUsesTheVisiblePixelWidth() {
-        assertEquals(PdfPageRasterSize(720, 1019), size(595, 842, 720, 1280))
-        assertEquals(PdfPageRasterSize(360, 509), size(595, 842, 360, 1280))
+    fun fitSamplesThinStavesTwiceWhenTheCacheAllowsIt() {
+        assertEquals(PdfPageRasterSize(1440, 2038), size(595, 842, 720, 1280))
+        assertEquals(PdfPageRasterSize(720, 1019), size(595, 842, 360, 1280))
+        assertEquals(PdfPageRasterSize(720, 1019),
+            pdfPageRasterSize(595, 842, 720, 1280, PageFit.PAGE, 1f, 2_000_000))
+    }
+
+    @Test
+    fun fullHdScoresOnlySupersampleWithEnoughRoomForNeighbors() {
+        fun render(cacheMiB: Int) = pdfPageRasterSize(
+            595, 842, 1080, 2310, PageFit.PAGE, 1f, cacheMiB * 1024 * 1024 / 3 / 4,
+        )
+        assertEquals(1080, render(64).width)
+        assertEquals(2160, render(96).width)
+        assertTrue(render(96).let { it.width * it.height * 4 * 3 } <= 96 * 1024 * 1024)
     }
 
     @Test
     fun landscapeAndHalfPageUseTheSelectedFit() {
-        assertEquals(PdfPageRasterSize(509, 720), size(595, 842, 1280, 720))
+        assertEquals(PdfPageRasterSize(1018, 1440), size(595, 842, 1280, 720))
         assertEquals(
             PdfPageRasterSize(1280, 1811),
             pdfPageRasterSize(595, 842, 1280, 720, PageFit.WIDTH, 1f),

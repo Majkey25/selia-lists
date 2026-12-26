@@ -33,7 +33,9 @@ Offline Android PDF organizer for musicians. Import scores, build unlimited setl
 - Backs up and safely restores PDFs, setlists, annotations, settings, and language in a validated ZIP.
 - Imports ScorePDF backup ZIPs as a non-destructive merge and shares SeliaLists backups through Android.
 - Uses English, Czech, Slovak, German, Polish, or the Android device language.
-- Opens an installed SeliaScan app from the import sheet and uses its Google Play listing when absent.
+- **Add score** accepts PDFs, a full-resolution camera capture or up to 12 selected photos. A photo selection becomes one score in the order returned by Android.
+- **Scan** opens a compatible SeliaScan scanner and imports its PDF. Older installations use Google Play services directly. If the scanner is unavailable, you can still take a photo or choose photos.
+- **Page** and **Tools** let you crop one page or all pages. Reset restores the margins. Annotations stay aligned, and exports reflect the crop. Backups keep the full original.
 
 ## Install
 
@@ -89,7 +91,7 @@ The app requests no runtime or sensitive platform permissions. Imported files st
 - Backup restore accepts archives up to 1 GiB. There is no cloud sync.
 - Setlists support 10,000 score occurrences each and 100,000 across the library. Repeated songs remain distinct and ordered; the number of setlists is not capped.
 - Annotation work is limited to 64,000 units per page and 1,000,000 per document: a text box uses 256 units plus its character count, ink uses one plus its point count, markup uses one plus four per rectangle, and other objects use one. Existing per-object limits remain. Restore and edits reject oversized content without truncation or replacing the existing library.
-- Scanning is delegated to the separate SeliaScan app; SeliaLists has no built-in camera scanner.
+- The document scanner may need Google Play services to download its components before first use. Reading and editing the library work offline.
 - Common page-turn pedals work as keyboards; custom MIDI mappings, audio tools, and a metronome are not included.
 
 See the [adaptive editor specification](docs/superpowers/specs/2026-08-20-sheetset-editor-settings-adaptive-design.md) and [PDF editor plan](docs/superpowers/plans/2026-08-20-sheetset-pdf-editor.md).

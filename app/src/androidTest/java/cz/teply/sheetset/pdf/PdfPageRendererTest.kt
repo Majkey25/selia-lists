@@ -24,8 +24,9 @@ class PdfPageRendererTest {
         try {
             PdfPageRenderer().use { renderer ->
                 assertPage(renderer, first, 0, Color.BLUE)
-                val bytes = 720L * 1019 * 4
+                val bytes = 1440L * 2038 * 4
                 assertNull(renderer.render(request(first, 1), byteLimit = bytes - 1))
+                requireNotNull(renderer.render(request(first, 1), byteLimit = bytes)).bitmap.recycle()
                 assertNull(renderer.render(request(first, 2)))
                 assertPage(renderer, first, 1, Color.RED)
                 assertPage(renderer, replacement, 0, Color.GREEN)
@@ -94,8 +95,8 @@ class PdfPageRendererTest {
         try {
             assertEquals(595, page.pageWidth)
             assertEquals(842, page.pageHeight)
-            assertEquals(720, page.bitmap.width)
-            assertEquals(1019, page.bitmap.height)
+            assertEquals(1440, page.bitmap.width)
+            assertEquals(2038, page.bitmap.height)
             assertEquals(color, page.bitmap.getPixel(360, 509))
         } finally {
             page.bitmap.recycle()

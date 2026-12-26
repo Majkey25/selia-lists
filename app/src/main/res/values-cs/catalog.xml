@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clear_search">Vymazat hledání</string>
+    <string name="open_bookmarks">Záložky pro %1$s</string>
+    <string name="score_search_hint">Zkus název, štítek nebo záložku.</string>
+    <string name="setlist_search_hint">Zkus název nebo štítek.</string>
+</resources>

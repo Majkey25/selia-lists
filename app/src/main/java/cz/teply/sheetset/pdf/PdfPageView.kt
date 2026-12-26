@@ -13,6 +13,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.withClip
 import androidx.core.graphics.withTranslation
 import cz.teply.sheetset.R
 import cz.teply.sheetset.settings.AnnotationTextSize
@@ -45,7 +46,12 @@ enum class ReaderTool {
 }
 
 /** A page next to the shown one, with the annotations drawn on it. */
-internal data class PdfPageTarget(val file: File, val pageIndex: Int, val annotations: List<PageAnnotation> = emptyList())
+internal data class PdfPageTarget(
+    val file: File,
+    val pageIndex: Int,
+    val annotations: List<PageAnnotation> = emptyList(),
+    val crop: NormalizedRect = FULL_PAGE,
+)
 
 /** Without a [sharedLoader] the view prepares pages for itself and releases them when it is detached. */
 internal class PdfPageView(
@@ -113,6 +119,7 @@ internal class PdfPageView(
 
     private var source: PdfSource? = null
     private var pageIndex = -1
+    private var crop = FULL_PAGE
     override var shownPage: RenderedPdfPage? = null
         private set
     override var wantedPage: PdfPageRequest? = null
@@ -267,7 +274,7 @@ internal class PdfPageView(
 
     internal fun visiblePageCenter(): NormalizedPoint? {
         val page = displayedPageBounds() ?: return null
-        val visible = RectF(page)
+        val visible = crop.areaOn(page)
         if (!visible.intersect(0f, 0f, width.toFloat(), height.toFloat())) return null
         return normalizePoint(visible.centerX(), visible.centerY(), PageBounds(page.left, page.top, page.width(), page.height()))
     }
@@ -286,9 +293,11 @@ internal class PdfPageView(
         previous: PdfPageTarget? = null,
         next: PdfPageTarget? = null,
         besides: List<PdfPageTarget> = emptyList(),
+        crop: NormalizedRect = FULL_PAGE,
     ) {
         loader.add(this)
         val turned = source?.file !== file || pageIndex != index
+        val recropped = this.crop != crop
         if (turned) {
             cancelPointerGesture()
             continueSlideInto(file, index)
@@ -297,17 +306,23 @@ internal class PdfPageView(
             placeholder = loader.paperSize
             shownPage = null
             clearDetail()
+        } else if (recropped) {
+            cancelPointerGesture()
+            stopSlide()
+            clearDetail()
         }
+        this.crop = crop
         this.previous = previous?.let { NearbyPage(sourceOf(it.file), it) }
         this.next = next?.let { NearbyPage(sourceOf(it.file), it) }
         this.besides = besides.map { NearbyPage(sourceOf(it.file), it) }
-        if (turned || requestedZoom != zoom) {
+        if (turned || recropped || requestedZoom != zoom) {
             requestedZoom = zoom
             rasterZoom = pageRasterZoom(zoom)
             resetViewport(zoom)
             if (!turned && pageFit == PageFit.WIDTH) applyHalfPagePart()
             loadPage()
-            if (shownPage == null) onPageBoundsChanged(null) else refreshDetail()
+            onPageBoundsChanged(displayedPageBounds())
+            refreshDetail()
             invalidate()
         } else {
             loader.update()
@@ -327,6 +342,10 @@ internal class PdfPageView(
     private fun publishZoom() {
         if (requestedZoom == viewport.zoom) return
         requestedZoom = viewport.zoom
+        if (requestedZoom == 1f) {
+            rasterZoom = 1f
+            loadPage()
+        }
         onZoomChanged(requestedZoom)
     }
 
@@ -341,6 +360,7 @@ internal class PdfPageView(
         halfPagePart = part
         if (pageFit == PageFit.WIDTH) {
             applyHalfPagePart()
+            refreshDetail()
             invalidate()
         }
     }
@@ -394,10 +414,15 @@ internal class PdfPageView(
     private fun drawPage(canvas: Canvas) {
         val page = bitmap
         if (page == null) {
-            placeholder?.let { canvas.drawRect(restingBounds(it.width, it.height), placeholderPaint) }
+            placeholder?.let { canvas.drawRect(crop.areaOn(restingBounds(it.width, it.height, crop)), placeholderPaint) }
             return
         }
         val bounds = pageBounds(page)
+        if (crop == FULL_PAGE) drawPageContent(canvas, page, bounds)
+        else canvas.withClip(crop.areaOn(bounds)) { drawPageContent(this, page, bounds) }
+    }
+
+    private fun drawPageContent(canvas: Canvas, page: Bitmap, bounds: RectF) {
         canvas.drawBitmap(page, null, bounds, pagePaint)
         detail?.let { canvas.drawBitmap(it.bitmap, null, it.request.boundsOn(bounds), pagePaint) }
         if (selectedAnnotationIds.isEmpty() && gesturePreview.isEmpty() && erasedIds.isEmpty()) {
@@ -441,12 +466,15 @@ internal class PdfPageView(
             ?: loader.cachedAtAnySize(nearby.source, nearby.target.pageIndex)
         val size = page?.let { PdfPageRasterSize(it.bitmap.width, it.bitmap.height) }
             ?: bitmap?.let { PdfPageRasterSize(it.width, it.height) } ?: placeholder ?: return
-        val bounds = restingBounds(size.width, size.height).apply { offset(0f, outgoingScroll) }
+        val area = nearby.target.crop
+        val bounds = restingBounds(size.width, size.height, area).apply { offset(0f, outgoingScroll) }
         if (page == null) {
-            canvas.drawRect(bounds, placeholderPaint)
+            canvas.drawRect(area.areaOn(bounds), placeholderPaint)
         } else {
-            canvas.drawBitmap(page.bitmap, null, bounds, pagePaint)
-            annotationPictures.draw(canvas, nearby.target.annotations, bounds)
+            canvas.withClip(area.areaOn(bounds)) {
+                drawBitmap(page.bitmap, null, bounds, pagePaint)
+                annotationPictures.draw(this, nearby.target.annotations, bounds)
+            }
         }
     }
 
@@ -770,12 +798,7 @@ internal class PdfPageView(
 
     private fun sampleColor(x: Float, y: Float) {
         val page = bitmap ?: return
-        val bounds = pageBounds(page)
-        val point = normalizePoint(
-            x,
-            y,
-            PageBounds(bounds.left, bounds.top, bounds.width(), bounds.height()),
-        ) ?: return
+        val point = normalizedPoint(x, y) ?: return
         val pixel = page.getPixel(
             (point.x * (page.width - 1)).roundToInt(),
             (point.y * (page.height - 1)).roundToInt(),
@@ -973,7 +996,7 @@ internal class PdfPageView(
             x,
             y,
             PageBounds(bounds.left, bounds.top, bounds.width(), bounds.height()),
-        )
+        )?.takeIf { it.x in crop.left..crop.right && it.y in crop.top..crop.bottom }
     }
 
     private fun beginGesture(point: NormalizedPoint) {
@@ -1012,10 +1035,20 @@ internal class PdfPageView(
             ReaderTool.SELECT -> finishSelectionGesture()
             ReaderTool.LASSO -> if (start != null && end != null) {
                 bitmap?.let { page ->
+                    val bounds = manualMarkup(start, end).single()
+                    if (bounds.left >= crop.right || bounds.right <= crop.left ||
+                        bounds.top >= crop.bottom || bounds.bottom <= crop.top
+                    ) return@let updateSelection(emptySet())
                     updateSelection(annotations.lassoSelection(
-                        manualMarkup(start, end).single(),
+                        NormalizedRect(
+                            maxOf(bounds.left, crop.left),
+                            maxOf(bounds.top, crop.top),
+                            minOf(bounds.right, crop.right),
+                            minOf(bounds.bottom, crop.bottom),
+                        ),
                         page.width.toFloat(),
                         page.height.toFloat(),
+                        crop,
                     ))
                 }
             }
@@ -1040,15 +1073,16 @@ internal class PdfPageView(
         val selected = selectedAnnotationIds.singleOrNull()?.let { id ->
             annotations.firstOrNull { it.id == id }
         }
-        resizeHandle = selected?.handleAt(point, 0.04f / viewport.zoom)
+        resizeHandle = selected?.handleAt(point, crop.hitRadius(point, 0.04f / viewport.zoom))
         val hit = if (resizeHandle != null) {
             selected
         } else {
             annotations.topmostHit(
                 point,
-                0.025f / viewport.zoom,
+                crop.hitRadius(point, 0.025f / viewport.zoom),
                 page.width.toFloat(),
                 page.height.toFloat(),
+                crop,
             )
         }
         updateSelection(
@@ -1075,6 +1109,7 @@ internal class PdfPageView(
                 point.y - start.y,
                 pageWidth,
                 pageHeight,
+                crop,
             ).filter { it.id in selectedAnnotationIds }.associateBy(PageAnnotation::id)
         } else {
             mapOf(original.id to original.resized(handle, point, pageWidth, pageHeight))
@@ -1146,10 +1181,10 @@ internal class PdfPageView(
         val hit = annotations.asReversed().firstOrNull {
             it.id !in erasedIds && it.hitTest(
                 point,
-                0.025f / viewport.zoom,
+                crop.hitRadius(point, 0.025f / viewport.zoom),
                 page.width.toFloat(),
                 page.height.toFloat(),
-            )
+            ) && it.editableIn(crop)
         } ?: return
         erasedIds += hit.id
     }
@@ -1240,33 +1275,46 @@ internal class PdfPageView(
         invalidate()
     }
 
-    private fun pageBounds(page: Bitmap): RectF {
-        val fit = baseScale(page)
-        val drawWidth = page.width * fit * viewport.zoom
-        val drawHeight = page.height * fit * viewport.zoom
-        return RectF(
-            (width - drawWidth) / 2f + viewport.panX,
-            (height - drawHeight) / 2f + viewport.panY,
-            (width + drawWidth) / 2f + viewport.panX,
-            (height + drawHeight) / 2f + viewport.panY,
-        )
-    }
+    private fun NormalizedRect.areaOn(page: RectF) = RectF(
+        page.left + left * page.width(), page.top + top * page.height(),
+        page.left + right * page.width(), page.top + bottom * page.height(),
+    )
+
+    // Fit and pan the crop, but draw and hit-test all marks in original page coordinates.
+    private fun pageBounds(page: Bitmap): RectF =
+        fullBounds(page.width, page.height, crop, viewport.zoom, viewport.panX, viewport.panY)
 
     // Where a page rests after a turn: unzoomed, and from the top when it is taller than the view.
-    private fun restingBounds(pageWidth: Int, pageHeight: Int): RectF {
-        val fit = baseScale(pageWidth, pageHeight)
+    private fun restingBounds(pageWidth: Int, pageHeight: Int, area: NormalizedRect): RectF =
+        fullBounds(pageWidth, pageHeight, area, 1f, 0f, 0f, rest = true)
+
+    private fun fullBounds(
+        pageWidth: Int, pageHeight: Int, area: NormalizedRect, zoom: Float,
+        panX: Float, panY: Float, rest: Boolean = false,
+    ): RectF {
+        val fit = baseScale(pageWidth, pageHeight, area) * zoom
         val drawWidth = pageWidth * fit
         val drawHeight = pageHeight * fit
-        val left = (width - drawWidth) / 2f
-        val top = if (pageFit == PageFit.WIDTH) max(0f, height - drawHeight) / 2f else (height - drawHeight) / 2f
+        val left = (width - drawWidth * (area.left + area.right)) / 2f + panX
+        val centeredTop = (height - drawHeight * (area.bottom - area.top)) / 2f
+        val top = (if (rest && pageFit == PageFit.WIDTH) max(0f, centeredTop) else centeredTop) -
+            area.top * drawHeight + panY
+        // Centering an odd-height score on an even screen otherwise blends every
+        // horizontal stave with the next pixel row, even at native resolution.
+        if (zoom == 1f && panX == 0f && panY == 0f) {
+            val x = left.roundToInt().toFloat()
+            val y = top.roundToInt().toFloat()
+            return RectF(x, y, x + drawWidth.roundToInt().coerceAtLeast(1), y + drawHeight.roundToInt().coerceAtLeast(1))
+        }
         return RectF(left, top, left + drawWidth, top + drawHeight)
     }
 
-    private fun baseScale(page: Bitmap): Float = baseScale(page.width, page.height)
-
-    private fun baseScale(pageWidth: Int, pageHeight: Int): Float = when (pageFit) {
-        PageFit.PAGE -> min(width.toFloat() / pageWidth, height.toFloat() / pageHeight)
-        PageFit.WIDTH -> width.toFloat() / pageWidth
+    private fun baseScale(pageWidth: Int, pageHeight: Int, area: NormalizedRect): Float {
+        val fitWidth = width / (pageWidth * (area.right - area.left))
+        return when (pageFit) {
+            PageFit.PAGE -> min(fitWidth, height / (pageHeight * (area.bottom - area.top)))
+            PageFit.WIDTH -> fitWidth
+        }
     }
 
     private fun canPan(): Boolean {
@@ -1291,10 +1339,10 @@ internal class PdfPageView(
     }
 
     private fun maxPanX(page: Bitmap): Float =
-        max(0f, (page.width * baseScale(page) * viewport.zoom - width) / 2f)
+        max(0f, (page.width * (crop.right - crop.left) * baseScale(page.width, page.height, crop) * viewport.zoom - width) / 2f)
 
     private fun maxPanY(page: Bitmap): Float =
-        max(0f, (page.height * baseScale(page) * viewport.zoom - height) / 2f)
+        max(0f, (page.height * (crop.bottom - crop.top) * baseScale(page.width, page.height, crop) * viewport.zoom - height) / 2f)
 
     private fun pageRequest(source: PdfSource, index: Int, zoom: Float): PdfPageRequest? =
         if (width < 1 || height < 1) null else PdfPageRequest(source, index, width, height, pageFit, zoom)
@@ -1316,7 +1364,10 @@ internal class PdfPageView(
         loader.update()
     }
 
-    private fun shows(request: PdfPageRequest): Boolean = shownPage?.covers(request, loader.maxPagePixels) == true
+    // A pinch changes the viewport while the base raster stays at fit. Keep
+    // that raster during zoomed resizes and refresh only the detail tile.
+    private fun shows(request: PdfPageRequest): Boolean =
+        shownPage?.covers(request, loader.maxPagePixels, atPageFit = viewport.zoom == 1f) == true
 
     private fun displayPage(page: RenderedPdfPage) {
         val firstRender = shownPage == null

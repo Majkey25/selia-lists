@@ -162,7 +162,8 @@ fun ReaderScreen(
     var lastEditorTool by remember(reader.score.id) { mutableStateOf(initialSelection.tool) }
     var editingToolbarHidden by rememberSaveable(reader.score.id) { mutableStateOf(false) }
     var autoHideRequest by remember(reader.score.id) { mutableIntStateOf(0) }
-    var selectedAnnotationIds by remember(reader.score.id, reader.pageIndex) {
+    val visibleArea = reader.annotations.crops[reader.pageIndex]
+    var selectedAnnotationIds by remember(reader.score.id, reader.pageIndex, visibleArea) {
         mutableStateOf(emptySet<String>())
     }
     var group by remember(reader.score.id) { mutableStateOf(AnnotationToolGroup.OBJECTS) }
@@ -186,7 +187,9 @@ fun ReaderScreen(
     var pageView by remember { mutableStateOf<PdfPageView?>(null) }
     var pageBounds by remember { mutableStateOf<RectF?>(null) }
     var readerPanel by rememberSaveable(reader.score.id) { mutableStateOf<ReaderPanel?>(null) }
-    var history by remember(reader.score.id, reader.pageIndex) {
+    var cropping by rememberSaveable(reader.score.id, reader.pageIndex) { mutableStateOf(false) }
+    // Undo snapshots describe the whole page. Do not replay an edit hidden by a new crop.
+    var history by remember(reader.score.id, reader.pageIndex, visibleArea) {
         mutableStateOf(AnnotationHistory(reader.annotations.pages[reader.pageIndex].orEmpty()))
     }
     val editingText = history.annotations.firstOrNull { it.id == editingTextId } as? TextBoxAnnotation
@@ -355,7 +358,7 @@ fun ReaderScreen(
                 latest.copy(
                     presets = latest.presets.map { preset ->
                         if (preset.id == activePresetId) {
-                        preset.copy(color = color, opacity = opacity)
+                            preset.copy(color = color, opacity = opacity)
                         } else {
                             preset
                         }
@@ -417,7 +420,7 @@ fun ReaderScreen(
             .focusRequester(readerFocusRequester).focusable().onPreviewKeyEvent { event ->
             val direction = pedalDirection(event.nativeKeyEvent.keyCode, repeatCount = 0)
             if (direction == null || editingText != null || plainTextDraft != null ||
-                readerPanel != null || colorPanelOpen || symbolPoint != null
+                readerPanel != null || cropping || colorPanelOpen || symbolPoint != null
             ) {
                 false
             } else {
@@ -513,7 +516,10 @@ fun ReaderScreen(
                 view.onRenderError = {
                     Toast.makeText(view.context, actionFailed, Toast.LENGTH_SHORT).show()
                 }
-                view.showPage(reader.file, reader.pageIndex, zoom, adjacent.previous, adjacent.next)
+                view.showPage(
+                    reader.file, reader.pageIndex, zoom, adjacent.previous, adjacent.next,
+                    crop = reader.annotations.crops[reader.pageIndex],
+                )
                 },
             )
         }
@@ -643,6 +649,7 @@ fun ReaderScreen(
                             selectedAnnotationIds,
                             page?.width() ?: 1f,
                             page?.height() ?: 1f,
+                            visibleArea,
                         ) {
                             UUID.randomUUID().toString()
                         }
@@ -721,6 +728,23 @@ fun ReaderScreen(
                 )
             },
             onDismiss = { readerPanel = null },
+            onCrop = {
+                readerPanel = null
+                cropping = true
+            },
+        )
+    }
+
+    if (cropping) {
+        PageCropDialog(
+            reader = reader,
+            loader = pageLoader,
+            onDismiss = { cropping = false },
+            onApply = { crops ->
+                selectedAnnotationIds = emptySet()
+                actions.saveCrops(reader.score.id, crops)
+                cropping = false
+            },
         )
     }
 
@@ -841,7 +865,10 @@ private fun TwoPageReader(
                     view.onRenderError = {
                         Toast.makeText(view.context, actionFailed, Toast.LENGTH_SHORT).show()
                     }
-                    view.showPage(reader.file, pageIndex, zoom, adjacent.previous, adjacent.next, besides)
+                    view.showPage(
+                        reader.file, pageIndex, zoom, adjacent.previous, adjacent.next, besides,
+                        crop = reader.annotations.crops[pageIndex],
+                    )
                 },
             )
         }
