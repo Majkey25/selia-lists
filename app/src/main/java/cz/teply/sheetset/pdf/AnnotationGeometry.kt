@@ -66,21 +66,8 @@ fun PageAnnotation.hitTest(
     val position = point.onPage(pageWidth, pageHeight)
     val hitRadius = radius.toDouble() * min(pageWidth, pageHeight)
     return when (this) {
-        is InkAnnotation -> when {
-            kind == InkKind.HIGHLIGHTER -> highlighterPolygons(pageWidth, pageHeight)
-                .any { it.hit(position, hitRadius) }
-            else -> {
-                val strokeRadius = width.toDouble() * min(pageWidth, pageHeight) / 2 + hitRadius
-                val path = points.map { it.onPage(pageWidth, pageHeight) }
-                if (path.size == 1) {
-                    distanceToSegment(position, path.single(), path.single()) <= strokeRadius
-                } else {
-                    path.zipWithNext().any { (start, end) ->
-                        distanceToSegment(position, start, end) <= strokeRadius
-                    }
-                }
-            }
-        }
+        is InkAnnotation -> InkKernel.hit(this, pageWidth, pageHeight, position.x, position.y, hitRadius)
+            ?: hitInKotlin(point, radius, pageWidth, pageHeight)
 
         is MarkupAnnotation -> bounds.any { it.contains(point, radius) }
         is TextBoxAnnotation -> bounds.contains(point, radius)
@@ -506,10 +493,19 @@ fun PageAnnotation.normalizedBounds(): NormalizedRect = when (this) {
     )
 }
 
-private fun List<NormalizedPoint>.bounds(): NormalizedRect = minimumRect(
-    NormalizedPoint(minOf(NormalizedPoint::x), minOf(NormalizedPoint::y)),
-    NormalizedPoint(maxOf(NormalizedPoint::x), maxOf(NormalizedPoint::y)),
-)
+private fun List<NormalizedPoint>.bounds(): NormalizedRect {
+    var left = first().x
+    var right = left
+    var top = first().y
+    var bottom = top
+    for (p in this) {
+        left = minOf(left, p.x)
+        right = maxOf(right, p.x)
+        top = minOf(top, p.y)
+        bottom = maxOf(bottom, p.y)
+    }
+    return minimumRect(NormalizedPoint(left, top), NormalizedPoint(right, bottom))
+}
 
 private fun NormalizedRect.contains(point: NormalizedPoint, radius: Float): Boolean =
     point.x in (left - radius).coerceAtLeast(0f)..(right + radius).coerceAtMost(1f) &&
@@ -732,12 +728,51 @@ private fun List<MetricPoint>.hit(point: MetricPoint, radius: Double): Boolean {
     return !(positive && negative)
 }
 
+internal fun InkAnnotation.hitInKotlin(
+    point: NormalizedPoint,
+    radius: Float,
+    pageWidth: Float,
+    pageHeight: Float,
+): Boolean {
+    val position = point.onPage(pageWidth, pageHeight)
+    val hitRadius = radius.toDouble() * min(pageWidth, pageHeight)
+    if (kind == InkKind.HIGHLIGHTER) {
+        return highlighterPolygons(pageWidth, pageHeight).any { it.hit(position, hitRadius) }
+    }
+    val strokeRadius = width.toDouble() * min(pageWidth, pageHeight) / 2 + hitRadius
+    val path = points.map { it.onPage(pageWidth, pageHeight) }
+    if (path.size == 1) return distanceToSegment(position, path.single(), path.single()) <= strokeRadius
+    return path.zipWithNext().any { (start, end) -> distanceToSegment(position, start, end) <= strokeRadius }
+}
+
 private fun InkAnnotation.intersectsLasso(
     lasso: NormalizedRect,
     pageWidth: Float,
     pageHeight: Float,
 ): Boolean {
     val bounds = normalizedBounds()
+    // At a zero edge the highlighter may contain both -0 and +0 samples. Let the
+    // polygon calculation decide whether these form a valid cap.
+    val edgeMarker = kind == InkKind.HIGHLIGHTER && (bounds.left == 0f || bounds.top == 0f)
+    if (!edgeMarker && bounds.intersects(lasso)) return true
+    // Both round pens and square highlighter caps fit within a full brush width of the
+    // path. Allow for the rounding of minimum-size touch rectangles at a page edge.
+    val margin = width.toDouble() * min(pageWidth, pageHeight) + Math.ulp(1f).toDouble() * max(pageWidth, pageHeight)
+    if ((bounds.left.toDouble() - lasso.right) * pageWidth > margin ||
+        (lasso.left.toDouble() - bounds.right) * pageWidth > margin ||
+        (bounds.top.toDouble() - lasso.bottom) * pageHeight > margin ||
+        (lasso.top.toDouble() - bounds.bottom) * pageHeight > margin
+    ) return false
+    return InkKernel.intersects(this, pageWidth, pageHeight, bounds, lasso)
+        ?: intersectsInKotlin(lasso, pageWidth, pageHeight, bounds)
+}
+
+internal fun InkAnnotation.intersectsInKotlin(
+    lasso: NormalizedRect,
+    pageWidth: Float,
+    pageHeight: Float,
+    bounds: NormalizedRect = normalizedBounds(),
+): Boolean {
     var left = bounds.left.toDouble() * pageWidth
     var right = bounds.right.toDouble() * pageWidth
     var top = bounds.top.toDouble() * pageHeight

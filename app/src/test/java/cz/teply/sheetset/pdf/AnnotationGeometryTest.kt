@@ -17,6 +17,16 @@ class AnnotationGeometryTest {
     )
 
     @Test
+    fun `lasso preserves duplicate highlighter samples on the page edge`() {
+        val ink = stroke.copy(
+            kind = InkKind.HIGHLIGHTER,
+            points = listOf(NormalizedPoint(-0f, 0.2f), NormalizedPoint(0f, 0.2f)),
+        )
+        val rect = NormalizedRect(0f, 0.1f, 0.1f, 0.3f)
+        assertEquals(ink.intersectsInKotlin(rect, 1f, 1f), ink.id in listOf(ink).lassoSelection(rect))
+    }
+
+    @Test
     fun `view point is normalized inside displayed page`() {
         val bounds = PageBounds(left = 100f, top = 50f, width = 200f, height = 400f)
 

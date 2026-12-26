@@ -1,0 +1,5 @@
+Package {
+    name: "seliaink"
+    version: "1.0.0"
+    ffi: Ffi { symbols: ["ink_query"] }
+}
