@@ -2,6 +2,7 @@ package cz.teply.sheetset
 
 import android.net.Uri
 import cz.teply.sheetset.data.LibraryCatalog
+import cz.teply.sheetset.data.ReaderPositionUpdate
 import cz.teply.sheetset.data.Score
 import cz.teply.sheetset.pdf.DocumentAnnotations
 import cz.teply.sheetset.settings.AppSettings
@@ -36,6 +37,17 @@ internal fun ReaderUiState.neighborIds(): Set<String> =
     listOfNotNull(scoreIds.getOrNull(scoreIndex + 1), scoreIds.getOrNull(scoreIndex - 1))
         .filterTo(LinkedHashSet()) { it != score.id }
 
+/** A turn needs only the current page count and, when crossing backwards, the previous one. */
+internal fun ReaderUiState.pageCounts(catalog: LibraryCatalog): List<Int> = object : AbstractList<Int>() {
+    override val size get() = scoreIds.size
+
+    override fun get(index: Int): Int {
+        val id = scoreIds[index]
+        if (id == score.id) return score.pageCount
+        return nearby[id]?.pageCount ?: catalog.scores.first { it.id == id }.pageCount
+    }
+}
+
 /** Follows catalog edits made while reading. Deleting the shown score closes the reader. */
 internal fun ReaderUiState.refreshed(catalog: LibraryCatalog): ReaderUiState? {
     val scores = catalog.scores.associateBy(Score::id)
@@ -58,3 +70,27 @@ data class LibraryUiState(
     val settings: AppSettings = AppSettings(),
     val incomingPdfs: List<Uri> = emptyList(),
 )
+
+internal fun LibraryUiState.showReader(
+    loaded: LoadedScore,
+    scoreIds: List<String>,
+    scoreIndex: Int,
+    position: ReaderPositionUpdate,
+): LibraryUiState {
+    val (updated, score) = catalog.saveReaderPosition(position)
+    val target = ReaderUiState(
+        score = score,
+        file = loaded.file,
+        scoreIds = scoreIds,
+        scoreIndex = scoreIndex,
+        pageIndex = position.page,
+        pagePart = position.part,
+        annotations = loaded.annotations,
+    )
+    // Catalog edits refresh the active order. A new order or one held across an edit still needs filtering.
+    val shown = if (scoreIds === reader?.scoreIds) target else requireNotNull(target.refreshed(updated))
+    val neighborIds = shown.neighborIds()
+    val nearby = reader?.let { it.nearby + (it.score.id to it.toLoadedScore()) }.orEmpty()
+        .filterKeys { it in neighborIds }
+    return copy(catalog = updated, reader = shown.copy(nearby = nearby))
+}

@@ -149,13 +149,7 @@ class LibraryRepository(private val root: File) {
     /** Saves the positions in one write and ignores scores that were deleted or replaced meanwhile. */
     suspend fun saveReaderPositions(positions: List<ReaderPositionUpdate>) {
         if (positions.isEmpty()) return
-        updateCatalog { catalog ->
-            val pageCounts = catalog.scores.associate { it.id to it.pageCount }
-            positions.filter { it.page < (pageCounts[it.scoreId] ?: 0) }
-                .fold(catalog) { current, position ->
-                    current.saveReaderPosition(position.scoreId, position.page, position.part, position.viewedAt)
-                }
-        }
+        updateCatalog { it.saveReaderPositions(positions) }
     }
 
     suspend fun renameSetlist(setlistId: String, name: String) {

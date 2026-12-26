@@ -73,6 +73,17 @@ data class ReaderPositionUpdate(
     val viewedAt: Long,
 )
 
+private fun Score.withPosition(position: ReaderPositionUpdate): Score {
+    require(position.page in 0 until pageCount) { "Reader page is invalid" }
+    require(position.part in 0..1) { "Reader page part is invalid" }
+    require(position.viewedAt >= 0) { "Viewed time must not be negative" }
+    return copy(
+        lastPageIndex = position.page,
+        lastPagePart = position.part,
+        lastViewedAtEpochMs = position.viewedAt,
+    )
+}
+
 data class Setlist(
     val id: String,
     val name: String,
@@ -243,21 +254,23 @@ data class LibraryCatalog(
         page: Int,
         part: Int,
         viewedAt: Long,
-    ): LibraryCatalog {
-        val score = scores.firstOrNull { it.id == scoreId }
-            ?: throw IllegalArgumentException("Score does not exist")
-        require(page in 0 until score.pageCount) { "Reader page is invalid" }
-        require(part in 0..1) { "Reader page part is invalid" }
-        require(viewedAt >= 0) { "Viewed time must not be negative" }
-        return copy(scores = scores.map { current ->
-            if (current.id == scoreId) {
-                current.copy(
-                    lastPageIndex = page,
-                    lastPagePart = part,
-                    lastViewedAtEpochMs = viewedAt,
-                )
-            } else {
-                current
+    ): LibraryCatalog = saveReaderPosition(ReaderPositionUpdate(scoreId, page, part, viewedAt)).first
+
+    internal fun saveReaderPosition(position: ReaderPositionUpdate): Pair<LibraryCatalog, Score> {
+        val index = scores.indexOfFirst { it.id == position.scoreId }
+        require(index >= 0) { "Score does not exist" }
+        val updated = scores[index].withPosition(position)
+        return copy(scores = scores.toMutableList().apply { this[index] = updated }) to updated
+    }
+
+    /** A queued page may no longer exist. Apply surviving updates in order, copying the list once. */
+    internal fun saveReaderPositions(positions: List<ReaderPositionUpdate>): LibraryCatalog {
+        if (positions.isEmpty()) return this
+        val byScore = positions.groupBy(ReaderPositionUpdate::scoreId)
+        return copy(scores = scores.map { score ->
+            val updates = byScore[score.id] ?: return@map score
+            updates.fold(score) { current, update ->
+                if (update.page < current.pageCount) current.withPosition(update) else current
             }
         })
     }

@@ -1,12 +1,16 @@
-import * as pdfjs from "./vendor/pdf.mjs";
-import { MAX_PDF, turn, move, pdfName } from "./core.mjs";
-pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-  "./vendor/pdf.worker.mjs",
-  import.meta.url,
-).href;
+import {
+  MAX_PDF, MAX_LIBRARY, MAX_SCORES, MAX_SETS, MAX_TRACKS,
+  canAddSet, canAddTrack, turn, move, pdfName,
+} from "./core.mjs";
+import { createImagePDF, photosToPDF } from "./photos.mjs";
+import { pageBuffer } from "./pages.mjs";
+import { legacyLibrary, legacyParts, removeLegacy } from "./legacy.mjs";
+
 const $ = (id) => document.getElementById(id);
-let db,
-  docs = [],
+const used = () => docs.reduce((sum, d) => sum + d.size, 0);
+const buffer = pageBuffer();
+const files = new Map();
+let docs = [],
   sets = [],
   editing = null,
   queue = [],
@@ -14,7 +18,7 @@ let db,
   number = 1,
   loaded = null,
   activeId = null,
-  rt = null,
+  counts = new Map(),
   busy = false;
 const msg = (s) => {
   $("message").textContent = s;
@@ -32,7 +36,13 @@ const run =
       .then(() => fn(...args))
       .catch((e) => {
         console.warn(e.name);
-        msg("Akci se nepodařilo dokončit. Zkontroluj soubor a volné místo.");
+        if (e.message === "size") {
+          msg("Knihovna se nevejde do zálohy. Limit je 48 MiB PDF a 80 MiB včetně poznámek. Ulož menší knihovnu.");
+          return;
+        }
+        msg(e.message === "photo"
+          ? "Fotky nejdou načíst. Vyber až 12 obrázků po nejvýše 20 MiB. Zkus menší JPEG nebo PNG."
+          : "Akci se nepodařilo dokončit. Zkontroluj soubor a volné místo.");
       });
 function button(t, fn, cl, disabled = false) {
   const e = elem("button", t, cl);
@@ -41,47 +51,27 @@ function button(t, fn, cl, disabled = false) {
   e.onclick = run(fn);
   return e;
 }
-function openDB() {
-  return new Promise((ok, no) => {
-    const r = indexedDB.open("selialists-web-v1", 1);
-    r.onupgradeneeded = () => {
-      for (const n of ["scores", "sets", "files"])
-        r.result.createObjectStore(n, { keyPath: "id" });
-    };
-    r.onsuccess = () => ok(r.result);
-    r.onerror = () => no(r.error);
-    r.onblocked = () => no(new Error("blocked"));
-  });
+let changed = false;
+function dirty() {
+  changed = true;
+  $("backup").disabled = false;
 }
-function tx(names, mode, fn) {
-  return new Promise((ok, no) => {
-    const t = db.transaction(names, mode);
-    let r;
-    try {
-      r = fn(t);
-    } catch (e) {
-      t.abort();
-      return no(e);
-    }
-    t.oncomplete = () => ok(r?.result);
-    t.onabort = () => no(t.error || new Error("abort"));
-    t.onerror = () => no(t.error);
-  });
-}
-const all = (n) => tx(n, "readonly", (t) => t.objectStore(n).getAll()),
-  get = (n, id) => tx(n, "readonly", (t) => t.objectStore(n).get(id)),
-  put = (n, item) => tx(n, "readwrite", (t) => t.objectStore(n).put(item));
-function editRecord(store, id, change) {
-  return tx(store, "readwrite", (t) => {
-    const s = t.objectStore(store),
-      r = s.get(id);
-    r.onsuccess = () => {
-      if (r.result) s.put(change(r.result));
-    };
-  });
+window.addEventListener("beforeunload", (e) => {
+  if (changed) {
+    e.preventDefault();
+    e.returnValue = true;
+  }
+});
+function updateSet(id, items) {
+  sets.find((s) => s.id === id).items = items;
+  dirty();
+  refresh();
+  edit(id);
 }
 function screen(id) {
   for (const k of ["home", "reader", "editor"]) $(k).hidden = k !== id;
+  $(id).prepend($("message"));
+  msg("");
   window.scrollTo(0, 0);
 }
 function tabs(isSet) {
@@ -109,21 +99,27 @@ function renderLib() {
   let filtered = docs
     .filter((d) => d.name.toLocaleLowerCase("cs").includes(q))
     .sort((a, b) => a.name.localeCompare(b.name, "cs"));
+  $("count").textContent = "Moje noty · " + filtered.length;
   for (const d of filtered)
     node.append(
       row(d.name, d.pages + " str. · " + Math.ceil(d.size / 1024) + " kB", [
         button("Číst", () => openReader([d.id], false)),
-        button("Smazat", () => removeDoc(d)),
+        button("Přejmenovat", () => {
+          const value = prompt("Název skladby", d.name)?.trim();
+          if (!value || value === d.name) return;
+          d.name = value.slice(0, 160);
+          d.filename = d.name + ".pdf";
+          dirty();
+          renderLib();
+        }),
+        button("Smazat", () => removeDoc(d), "delete"),
       ]),
     );
-  if (!filtered.length)
-    node.append(
-      empty(
-        q
-          ? "Žádné odpovídající noty."
-          : "Zatím žádné noty. Přidej svoje první PDF.",
-      ),
-    );
+  if (!filtered.length) {
+    const hint = empty(q ? "Žádné odpovídající noty." : "Přidej noty z PDF nebo spoj až 12 fotek do jedné skladby.");
+    if (!q) hint.append(button("Zkusit prázdný notový papír", blankScore, "link"));
+    node.append(hint);
+  }
 }
 function renderSets() {
   const list = $("set-list");
@@ -144,10 +140,9 @@ function renderSets() {
               "Smazat setlist „" + s.name + "“? Noty zůstanou v knihovně.",
             )
           ) {
-            await tx("sets", "readwrite", (t) =>
-              t.objectStore("sets").delete(s.id),
-            );
-            await refresh();
+            sets = sets.filter((x) => x.id !== s.id);
+            dirty();
+            refresh();
           }
         }),
       ]),
@@ -155,29 +150,17 @@ function renderSets() {
   if (!sets.length)
     list.append(empty("Vytvoř setlist a přidej do něj skladby z knihovny."));
 }
-async function refresh() {
-  [docs, sets] = await Promise.all([all("scores"), all("sets")]);
+function refresh() {
   renderLib();
   renderSets();
 }
-async function removeDoc(d) {
-  if (!confirm("Smazat „" + d.name + "“ z knihovny i ze všech setlistů?"))
-    return;
-  await tx(["scores", "files", "sets"], "readwrite", (t) => {
-    t.objectStore("scores").delete(d.id);
-    t.objectStore("files").delete(d.id);
-    const s = t.objectStore("sets"),
-      r = s.openCursor();
-    r.onsuccess = () => {
-      const c = r.result;
-      if (!c) return;
-      const v = c.value;
-      if (v.items.includes(d.id))
-        c.update({ ...v, items: v.items.filter((x) => x !== d.id) });
-      c.continue();
-    };
-  });
-  await refresh();
+function removeDoc(d) {
+  if (!confirm("Smazat „" + d.name + "“ z knihovny i ze všech setlistů?")) return;
+  docs = docs.filter((x) => x.id !== d.id);
+  files.delete(d.id);
+  for (const s of sets) s.items = s.items.filter((id) => id !== d.id);
+  dirty();
+  refresh();
 }
 function edit(id) {
   editing = id;
@@ -209,15 +192,15 @@ function edit(id) {
   if (!s.items.length)
     box.append(empty("Setlist je prázdný. Vyber skladbu a přidej ji."));
 }
-async function change(id, i, d) {
-  await editRecord("sets", id, (s) => ({
-    ...s,
-    items: d ? move(s.items, i, d) : s.items.filter((_, k) => k !== i),
-  }));
-  await refresh();
-  edit(id);
+function change(id, i, d) {
+  const { items } = sets.find((s) => s.id === id);
+  updateSet(id, d ? move(items, i, d) : items.filter((_, k) => k !== i));
 }
 const parse = async (bytes) => {
+  const pdfjs = await import("./vendor/pdf.mjs");
+  pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+    "./vendor/pdf.worker.mjs", import.meta.url,
+  ).href;
   const task = pdfjs.getDocument({
     data: bytes,
     maxImageSize: 16000000,
@@ -238,29 +221,25 @@ const parse = async (bytes) => {
     throw e;
   }
 };
-async function addFiles(files) {
+async function addFiles(sources) {
+  if (sources.length + docs.length > MAX_SCORES || used() + sources.reduce((n, f) => n + f.size, 0) > MAX_LIBRARY)
+    throw Error("size");
   let good = 0,
     bad = [];
-  for (const f of files) {
+  for (const f of sources) {
     let pdf;
     try {
       if (!f.size || f.size > MAX_PDF) throw Error();
-      pdf = await parse(new Uint8Array(await f.arrayBuffer()));
+      const bytes = await f.arrayBuffer();
+      const blob = new Blob([bytes], { type: "application/pdf" });
+      pdf = await parse(new Uint8Array(bytes));
       const pages = pdf.numPages;
       if (pages < 1 || pages > 2000) throw Error();
       await pdf.getPage(1);
       const id = crypto.randomUUID();
-      await tx(["scores", "files"], "readwrite", (t) => {
-        t.objectStore("files").put({ id, blob: f });
-        t.objectStore("scores").put({
-          id,
-          name: pdfName(f.name),
-          filename: f.name,
-          pages,
-          size: f.size,
-          last: 1,
-        });
-      });
+      files.set(id, blob);
+      docs.push({ id, name: pdfName(f.name), filename: f.name, pages, size: f.size, last: 1 });
+      dirty();
       good++;
     } catch {
       bad.push(f.name);
@@ -268,7 +247,6 @@ async function addFiles(files) {
       await pdf?.loadingTask.destroy();
     }
   }
-  await refresh();
   msg(
     "Přidáno: " +
       good +
@@ -278,24 +256,64 @@ async function addFiles(files) {
         : "."),
   );
 }
-$("import").onchange = run(async (e) => {
-  const f = [...e.target.files];
-  e.target.value = "";
-  e.target.disabled = true;
+async function importScores(makeFiles) {
+  if (busy) return;
+  busy = true;
+  $("home").inert = true;
+  msg("Připravuji noty…");
   try {
-    await addFiles(f);
+    await addFiles(await makeFiles());
+    $("filter").value = "";
+    refresh();
+    tabs(false);
   } finally {
-    $("import").disabled = false;
+    busy = false;
+    $("home").inert = false;
   }
-});
+}
+function blankScore() {
+  return importScores(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1190;
+    canvas.height = 1684;
+    const g = canvas.getContext("2d");
+    g.fillStyle = "white";
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.fillStyle = "#32423e";
+    for (let staff = 0; staff < 12; staff++)
+      for (let line = 0; line < 5; line++)
+        g.fillRect(80, 120 + staff * 126 + line * 12, 1030, 2);
+    const pdf = createImagePDF(1);
+    await pdf.append(canvas, 595, 842);
+    canvas.width = canvas.height = 1;
+    return [new File([pdf.finish()], "Notový papír.pdf", { type: "application/pdf" })];
+  });
+}
+for (const action of ["import", "camera", "gallery"]) {
+  $(action).onchange = run(async (e) => {
+    const selected = [...e.target.files];
+    e.target.value = "";
+    if (!selected.length) return;
+    await importScores(async () => {
+      if (action === "import") return selected;
+      try {
+        return [await photosToPDF(selected)];
+      } catch {
+        throw new Error("photo");
+      }
+    });
+  });
+}
 $("new-set").onsubmit = (e) => {
   e.preventDefault();
   run(async () => {
     const input = e.target.elements.name,
       name = input.value.trim();
     if (!name) return;
+    if (!canAddSet(sets)) return msg("V knihovně může být nejvýše 5 000 setlistů.");
     const id = crypto.randomUUID();
-    await put("sets", { id, name, items: [] });
+    sets.push({ id, name, items: [] });
+    dirty();
     input.value = "";
     await refresh();
     edit(id);
@@ -306,12 +324,9 @@ $("add-score").onsubmit = (e) => {
   run(async () => {
     const id = $("score-choice").value;
     if (!docs.some((d) => d.id === id)) return;
-    await editRecord("sets", editing, (s) => ({
-      ...s,
-      items: [...s.items, id],
-    }));
-    await refresh();
-    edit(editing);
+    const set = sets.find((s) => s.id === editing);
+    if (!canAddTrack(set.items)) return msg("V setlistu může být nejvýše 10 000 skladeb.");
+    updateSet(set.id, [...set.items, id]);
   })();
 };
 $("close-edit").onclick = () => {
@@ -325,10 +340,18 @@ $("sets-tab").onclick = () => tabs(true);
 let backTo = null;
 async function openReader(ids, fromSet, setId) {
   if (!ids.length || busy) return;
+  const catalog = new Map(docs.map((d) => [d.id, d]));
+  counts = new Map(docs.map((d) => [d.id, d.pages]));
   queue = [...ids];
+  $("track-jump").hidden = !fromSet || queue.length < 2;
+  $("track").replaceChildren(...(fromSet ? queue.map((id, i) =>
+    new Option((i + 1) + ". " + catalog.get(id).name, i)) : []));
   pos = 0;
   number = fromSet ? 1 : docs.find((x) => x.id === queue[0])?.last || 1;
   backTo = fromSet ? setId : null;
+  $("counter").textContent = "";
+  $("song-name").textContent = "";
+  $("page").hidden = true;
   screen("reader");
   await paint();
 }
@@ -336,7 +359,7 @@ $("play").onclick = run(() =>
   openReader(sets.find((s) => s.id === editing)?.items || [], true, editing),
 );
 function target(d) {
-  return turn(queue, new Map(docs.map((x) => [x.id, x.pages])), pos, number, d);
+  return turn(queue, counts, pos, number, d);
 }
 function buttons() {
   for (const [id, d] of [
@@ -345,48 +368,30 @@ function buttons() {
   ])
     $(id).disabled = busy || !target(d);
   $("close-read").disabled = busy;
+  $("track").disabled = busy;
+  $("pen").disabled = $("undo").disabled = busy || !activeId;
   $("export").disabled = busy || !activeId;
 }
-async function paint() {
+async function paint(resizing = false) {
   if (busy) return;
   busy = true;
   buttons();
   const id = queue[pos],
     d = docs.find((x) => x.id === id);
-  const cv = $("page");
-  cv.hidden = true;
   msg("");
   try {
     if (!d) throw Error();
     if (activeId !== id || !loaded) {
+      buffer.clear();
       await loaded?.loadingTask.destroy();
       loaded = null;
       activeId = null;
-      const f = await get("files", id);
-      loaded = await parse(new Uint8Array(await f.blob.arrayBuffer()));
+      loaded = await parse(new Uint8Array(await files.get(id).arrayBuffer()));
       activeId = id;
     }
     number = Math.max(1, Math.min(number, loaded.numPages));
-    const p = await loaded.getPage(number),
-      v = p.getViewport({ scale: 1 }),
-      width = Math.max(160, $("reader").clientWidth),
-      scale = Math.min(
-        (width / v.width) * (window.devicePixelRatio || 1),
-        Math.sqrt(4e6 / (v.width * v.height)),
-      ),
-      vp = p.getViewport({ scale });
-    cv.width = Math.max(1, Math.floor(vp.width));
-    cv.height = Math.max(1, Math.floor(vp.height));
-    cv.style.width = width + "px";
-    cv.style.height = "auto";
-    rt = p.render({
-      canvasContext: cv.getContext("2d", { alpha: false }),
-      canvas: cv,
-      viewport: vp,
-    });
-    await rt.promise;
-    p.cleanup();
-    cv.hidden = false;
+    await buffer.show(loaded, number, Math.max(160, $("reader").clientWidth));
+    $("track").selectedIndex = pos;
     drawInk();
     $("song-name").textContent = d.name;
     $("counter").textContent =
@@ -396,14 +401,20 @@ async function paint() {
       (queue.length > 1 ? " · skladba " + (pos + 1) + "/" + queue.length : "");
     $("jump").value = number;
     $("jump").max = d.pages;
-    $("notes").hidden = true;
-    $("note").value = d.notes?.[number] || "";
+    if (!resizing) {
+      $("notes").hidden = true;
+      $("note").value = d.notes?.[number] || "";
+    }
     $("notebtn").textContent = d.notes?.[number]
       ? "Zobrazit poznámku"
       : "Poznámka ke stránce";
+    if (d.last !== number) dirty();
     d.last = number;
-    await editRecord("scores", id, (s) => ({ ...s, last: number }));
   } catch {
+    $("page").hidden = true;
+    $("ink").replaceChildren();
+    $("counter").textContent = "–";
+    activeId = null;
     msg(
       "Stránku se nepodařilo zobrazit. Vrať se k notám nebo zkus původní PDF.",
     );
@@ -412,6 +423,12 @@ async function paint() {
     buttons();
   }
 }
+$("track").onchange = run(async () => {
+  if (busy) return;
+  pos = $("track").selectedIndex;
+  number = 1;
+  await paint();
+});
 async function step(n) {
   if (busy) return;
   const next = target(n);
@@ -425,12 +442,19 @@ $("prev").onclick = run(() => step(-1));
 $("next").onclick = run(() => step(1));
 $("close-read").onclick = run(async () => {
   if (busy) return;
+  clearTimeout(timer);
   document.body.classList.remove("stage");
   $("stage").textContent = "Režim pódia";
-  await loaded?.loadingTask.destroy();
+  buffer.clear();
+  $("extras").open = false;
+  $("ink").classList.remove("active");
+  $("pen").setAttribute("aria-pressed", "false");
+  const task = loaded?.loadingTask;
   loaded = null;
   activeId = null;
   queue = [];
+  $("ink").replaceChildren();
+  $("counter").textContent = "";
   $("page").width = 1;
   $("page").height = 1;
   if (backTo) {
@@ -440,19 +464,11 @@ $("close-read").onclick = run(async () => {
     tabs(false);
   }
   msg("");
+  await task?.destroy();
 });
 $("export").onclick = run(async () => {
   if (!activeId) return;
-  const f = await get("files", activeId),
-    d = docs.find((x) => x.id === activeId),
-    url = URL.createObjectURL(f.blob),
-    a = elem("a");
-  a.href = url;
-  a.download = d.filename;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  download(files.get(activeId), docs.find((d) => d.id === activeId).filename);
 });
 document.addEventListener("keydown", (e) => {
   if (
@@ -496,44 +512,45 @@ $("save-note").onclick = run(async () => {
   const id = activeId,
     p = number,
     value = $("note").value;
-  await editRecord("scores", id, (s) => ({
-    ...s,
-    notes: { ...s.notes, [p]: value },
-  }));
+  dirty();
   const d = docs.find((x) => x.id === id);
   d.notes = { ...d.notes, [p]: value };
   $("notes").hidden = true;
   $("notebtn").textContent = value
     ? "Zobrazit poznámku"
     : "Poznámka ke stránce";
-  msg("Poznámka uložena v tomto zařízení.");
+  msg("Poznámka uložena v této kartě.");
 });
 let timer;
 window.addEventListener("resize", () => {
   clearTimeout(timer);
-  timer = setTimeout(() => {
-    if (!$("reader").hidden && !busy) run(paint)();
-  }, 260);
+  timer = setTimeout(resizeReader, 260);
 });
-if ("serviceWorker" in navigator) {
+function resizeReader() {
+  if ($("reader").hidden) return;
+  if (busy) {
+    timer = setTimeout(resizeReader, 260);
+    return;
+  }
+  if (activeId && $("page").style.width !== Math.max(160, $("reader").clientWidth) + "px")
+    run(() => paint(true))();
+}
+async function offlineStatus() {
+  const unavailable = () => { $("status").textContent = "Offline režim nedostupný"; };
+  if (!("serviceWorker" in navigator)) return unavailable();
+  const check = setTimeout(unavailable, 60000);
   try {
     await navigator.serviceWorker.register("./sw.js");
-    navigator.serviceWorker.ready.then(() => {
-      $("status").textContent = "Připraveno offline";
-    });
+    await navigator.serviceWorker.ready;
+    $("status").textContent = "Připraveno offline";
   } catch {
-    $("status").textContent = "Offline režim nedostupný";
+    unavailable();
+  } finally {
+    clearTimeout(check);
   }
 }
-try {
-  db = await openDB();
-  await refresh();
-} catch {
-  msg(
-    "Prohlížeč nepovolil místní úložiště. Otevři aplikaci mimo anonymní režim.",
-  );
-  $("import").disabled = true;
-}
+offlineStatus();
+refresh();
 
 function marks() {
   return docs.find((d) => d.id === activeId)?.ink?.[number] || [];
@@ -553,21 +570,13 @@ function drawInk(lines = marks()) {
     svg.append(p);
   }
 }
-let stroke = null,
-  saving = false;
-async function setMarks(id, pg, lines) {
-  saving = true;
-  try {
-    await editRecord("scores", id, (s) => ({
-      ...s,
-      ink: { ...s.ink, [pg]: lines },
-    }));
-    const d = docs.find((x) => x.id === id);
-    if (d) d.ink = { ...d.ink, [pg]: lines };
-  } finally {
-    saving = false;
-    drawInk();
-  }
+let stroke = null;
+function setMarks(lines) {
+  const d = docs.find((x) => x.id === activeId);
+  if (!d) return;
+  dirty();
+  d.ink = { ...d.ink, [number]: lines };
+  drawInk();
 }
 $("pen").onclick = () => {
   const on = $("ink").classList.toggle("active");
@@ -587,7 +596,7 @@ function point(e) {
   ].map(([v, n]) => Math.max(0, Math.min(1000, Math.round((1000 * v) / n))));
 }
 $("ink").onpointerdown = (e) => {
-  if (busy || saving || stroke || !activeId || marks().length >= 400) return;
+  if (busy || stroke || !activeId || marks().length >= 400) return;
   e.currentTarget.setPointerCapture(e.pointerId);
   stroke = { id: activeId, pg: number, pid: e.pointerId, pts: [point(e)] };
 };
@@ -600,18 +609,17 @@ $("ink").onpointercancel = () => {
   stroke = null;
   drawInk();
 };
-$("ink").onpointerup = run(async (e) => {
+$("ink").onpointerup = (e) => {
   if (stroke?.pid !== e.pointerId) return;
   const s = stroke;
   stroke = null;
   if (s.id !== activeId || s.pg !== number) return;
   s.pts.push(point(e));
-  await setMarks(s.id, s.pg, [...marks(), s.pts]);
-});
-$("undo").onclick = run(async () => {
-  if (!busy && !saving && marks().length)
-    await setMarks(activeId, number, marks().slice(0, -1));
-});
+  setMarks([...marks(), s.pts]);
+};
+$("undo").onclick = () => {
+  if (!busy && marks().length) setMarks(marks().slice(0, -1));
+};
 function download(blob, name) {
   const a = document.createElement("a"),
     url = URL.createObjectURL(blob);
@@ -644,7 +652,6 @@ $("copy").onclick = run(async () => {
   const blob = await new Promise((resolve) => c.toBlob(resolve));
   if (blob) download(blob, name);
 });
-const budget = 48 * 1024 * 1024;
 function encode(blob) {
   return new Promise((ok, no) => {
     const r = new FileReader();
@@ -653,12 +660,23 @@ function encode(blob) {
     r.readAsDataURL(blob);
   });
 }
-$("backup").onclick = run(async () => {
-  if (docs.reduce((n, d) => n + d.size, 0) > budget) throw Error("size");
+$("backup").onclick = run(() => withLibraryLock(saveLibrary));
+async function withLibraryLock(action) {
+  if (busy) return;
+  busy = true;
+  $("home").inert = true;
+  try {
+    await action();
+  } finally {
+    busy = false;
+    $("home").inert = false;
+  }
+}
+async function saveLibrary() {
+  if (used() > MAX_LIBRARY) throw Error("size");
   const scores = [];
   for (const d of docs) {
-    const f = await get("files", d.id);
-    scores.push({ ...d, pdf: await encode(f.blob) });
+    scores.push({ ...d, pdf: await encode(files.get(d.id)) });
   }
   const b = new Blob(
     [JSON.stringify({ format: "selia-lists-web-1", scores, sets })],
@@ -666,39 +684,48 @@ $("backup").onclick = run(async () => {
   );
   if (b.size > 80 * 1024 * 1024) throw Error("size");
   download(b, "selia-lists-backup.json");
-});
+  changed = false;
+  msg("Před zavřením ověř, že se soubor JSON uložil do Souborů.");
+}
 $("restore").onchange = run(async (e) => {
   const f = e.target.files[0];
   e.target.value = "";
   if (!f) return;
   if (f.size > 80 * 1024 * 1024) throw Error("size");
-  const b = JSON.parse(await f.text());
+  await withLibraryLock(async () => restore(JSON.parse(await f.text())));
+});
+function decodePDF(encoded) {
+  if (encoded.length > Math.ceil(MAX_PDF / 3) * 4) throw Error("size");
+  const raw = atob(encoded);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return new Blob([bytes], { type: "application/pdf" });
+}
+async function restore(b, legacyBlobs) {
   if (
     b.format !== "selia-lists-web-1" ||
     !Array.isArray(b.scores) ||
     !Array.isArray(b.sets) ||
-    b.scores.length > 1000 ||
-    b.sets.length > 5000
+    b.scores.length + docs.length > MAX_SCORES ||
+    b.sets.length + sets.length > MAX_SETS
   )
     throw Error("format");
   const ids = new Map(),
     records = [],
     groups = [];
-  let total = 0;
+  let total = used();
   for (const s of b.scores) {
     if (
       typeof s.id !== "string" ||
       ids.has(s.id) ||
       typeof s.name !== "string" ||
-      typeof s.pdf !== "string"
+      (!legacyBlobs && typeof s.pdf !== "string")
     )
       throw Error("score");
-    const raw = atob(s.pdf);
-    total += raw.length;
-    if (total > budget || raw.length > MAX_PDF) throw Error("size");
-    const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0)),
-      blob = new Blob([bytes], { type: "application/pdf" }),
-      pdf = await parse(bytes),
+    const blob = legacyBlobs ? legacyBlobs.get(s.id) : decodePDF(s.pdf);
+    total += blob.size;
+    if (total > MAX_LIBRARY || blob.size > MAX_PDF) throw Error("size");
+    const pdf = await parse(new Uint8Array(await blob.arrayBuffer())),
       pages = pdf.numPages;
     await pdf.loadingTask.destroy();
     if (pages < 1 || pages > 2000) throw Error("pages");
@@ -758,7 +785,7 @@ $("restore").onchange = run(async (e) => {
     if (
       typeof s.name !== "string" ||
       !Array.isArray(s.items) ||
-      s.items.length > 10000 ||
+      s.items.length > MAX_TRACKS ||
       s.items.some((id) => !ids.has(id))
     )
       throw Error("set");
@@ -768,18 +795,51 @@ $("restore").onchange = run(async (e) => {
       items: s.items.map((id) => ids.get(id)),
     });
   }
-  await tx(["scores", "files", "sets"], "readwrite", (t) => {
-    for (const [s, f] of records) {
-      t.objectStore("scores").add(s);
-      t.objectStore("files").add(f);
-    }
-    for (const s of groups) t.objectStore("sets").add(s);
-  });
-  await refresh();
+  for (const [d, f] of records) {
+    docs.push(d);
+    files.set(d.id, f.blob);
+  }
+  sets.push(...groups);
+  dirty();
+  $("filter").value = "";
+  refresh();
+  tabs(false);
   msg("Obnovená knihovna byla přidána.");
+}
+$("legacy").onclick = run(() => withLibraryLock(async () => {
+  $("legacy-parts").replaceChildren();
+  try {
+    const [scores, groups, old] = await legacyLibrary();
+    if (!scores.length && !groups.length) {
+      msg("V tomto prohlížeči není starší knihovna.");
+      return;
+    }
+    const blobs = new Map(old.map((f) => [f.id, f.blob]));
+    const parts = legacyParts(scores, groups, blobs);
+    const load = (part) => restore({ format: "selia-lists-web-1", ...part }, blobs);
+    if (parts.length === 1) return await load(parts[0]);
+    $("legacy-parts").append(
+      elem("p", "Každou část ulož zvlášť a před další obnov kartu. Setlisty obsahují jen skladby dané části. Dlouhé setlisty se rozdělí, některé noty se mohou opakovat. Původní data zůstanou v prohlížeči."),
+      ...parts.map((part, i) => button(
+        "Část " + (i + 1) + " · " + (part.scores[0]?.name || "Setlisty") + " (" + part.scores.length + ")",
+        () => withLibraryLock(() => load(part)),
+      )),
+    );
+    $("legacy-parts").scrollIntoView({ block: "nearest" });
+  } catch (e) {
+    if (e.message === "size") throw e;
+    msg("Starší knihovnu se nepodařilo najít nebo načíst. Původní data se nezměnila.");
+  }
+}));
+$("forget").onclick = run(async () => {
+  if (!confirm("Trvale smazat starší knihovnu z tohoto prohlížeče? Nejdřív si ulož její zálohu.")) return;
+  await removeLegacy(() => msg("Čekám na smazání. Zavři ostatní karty se starší čtečkou."));
+  $("legacy-parts").replaceChildren();
+  msg("Starší knihovna byla smazána. Otevřené noty a uložené soubory zůstaly zachované.");
 });
+
 async function markedPDF() {
-  if (busy || saving || !activeId || !loaded) return;
+  if (busy || !activeId || !loaded) return;
   if (loaded.numPages > 80) {
     msg(
       "Export označeného PDF podporuje nejvýše 80 stran. Původní PDF můžeš uložit celé.",
@@ -790,128 +850,53 @@ async function markedPDF() {
   buttons();
   const source = loaded,
     doc = docs.find((d) => d.id === activeId),
-    chunks = [],
-    loc = [0],
-    enc = new TextEncoder();
-  let offset = 0;
-  function write(value) {
-    const b = typeof value === "string" ? enc.encode(value) : value;
-    chunks.push(b);
-    offset += b.byteLength;
-    if (offset > 80 * 1024 * 1024) throw Error("Export přesáhl 80 MiB.");
-  }
-  function obj(i) {
-    loc[i] = offset;
-    write(i + " 0 obj\n");
-  }
+    c = document.createElement("canvas");
   try {
-    write("%PDF-1.4\n");
-    obj(1);
-    write("<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
-    obj(2);
-    write(
-      "<< /Type /Pages /Count " +
-        source.numPages +
-        " /Kids [" +
-        Array.from(
-          { length: source.numPages },
-          (_, i) => 3 + i * 3 + " 0 R",
-        ).join(" ") +
-        "] >>\nendobj\n",
-    );
+    const pdf = createImagePDF(source.numPages);
     for (let n = 1; n <= source.numPages; n++) {
       msg("Export PDF: " + n + " / " + source.numPages);
-      const page = await source.getPage(n),
-        v = page.getViewport({ scale: 1 });
-      if (
-        !Number.isFinite(v.width) ||
-        !Number.isFinite(v.height) ||
-        v.width <= 0 ||
-        v.height <= 0
-      )
-        throw Error("Neplatná stránka.");
-      const scale = Math.min(1.7, 1800 / Math.max(v.width, v.height)),
-        vp = page.getViewport({ scale });
-      const c = document.createElement("canvas");
-      c.width = Math.max(1, Math.ceil(vp.width));
-      c.height = Math.max(1, Math.ceil(vp.height));
-      const g = c.getContext("2d", { alpha: false });
-      await page.render({
-        canvas: c,
-        canvasContext: g,
-        viewport: vp,
-        background: "#ffffff",
-      }).promise;
-      g.strokeStyle = "#bb4032";
-      g.lineWidth = Math.max(1.3, c.width * 0.003);
-      g.lineJoin = g.lineCap = "round";
-      for (const pts of doc.ink?.[n] || []) {
-        g.beginPath();
-        pts.forEach(([x, y], i) =>
-          g[i ? "lineTo" : "moveTo"](
-            (x * c.width) / 1000,
-            (y * c.height) / 1000,
-          ),
-        );
-        g.stroke();
+      const page = await source.getPage(n);
+      try {
+        const v = page.getViewport({ scale: 1 });
+        if (
+          !Number.isFinite(v.width) ||
+          !Number.isFinite(v.height) ||
+          v.width <= 0 ||
+          v.height <= 0
+        )
+          throw Error("Neplatná stránka.");
+        const scale = Math.min(1.7, 1800 / Math.max(v.width, v.height)),
+          vp = page.getViewport({ scale });
+        c.width = Math.max(1, Math.ceil(vp.width));
+        c.height = Math.max(1, Math.ceil(vp.height));
+        const g = c.getContext("2d", { alpha: false });
+        if (!g) throw Error("Na zpracování stránky není dost paměti.");
+        await page.render({
+          canvas: c,
+          canvasContext: g,
+          viewport: vp,
+          background: "#ffffff",
+        }).promise;
+        g.strokeStyle = "#bb4032";
+        g.lineWidth = Math.max(1.3, c.width * 0.003);
+        g.lineJoin = g.lineCap = "round";
+        for (const pts of doc.ink?.[n] || []) {
+          g.beginPath();
+          pts.forEach(([x, y], i) =>
+            g[i ? "lineTo" : "moveTo"](
+              (x * c.width) / 1000,
+              (y * c.height) / 1000,
+            ),
+          );
+          g.stroke();
+        }
+        await pdf.append(c, v.width, v.height);
+      } finally {
+        c.width = c.height = 1;
+        page.cleanup();
       }
-      const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.93));
-      if (!blob) throw Error("Nelze uložit stránku.");
-      const img = new Uint8Array(await blob.arrayBuffer()),
-        i = 3 + (n - 1) * 3,
-        w = v.width.toFixed(3),
-        h = v.height.toFixed(3);
-      obj(i);
-      write(
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " +
-          w +
-          " " +
-          h +
-          "] /Resources << /XObject << /I " +
-          (i + 1) +
-          " 0 R >> >> /Contents " +
-          (i + 2) +
-          " 0 R >>\nendobj\n",
-      );
-      obj(i + 1);
-      write(
-        "<< /Type /XObject /Subtype /Image /Width " +
-          c.width +
-          " /Height " +
-          c.height +
-          " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " +
-          img.byteLength +
-          " >>\nstream\n",
-      );
-      write(img);
-      write("\nendstream\nendobj\n");
-      const cmd = "q " + w + " 0 0 " + h + " 0 0 cm /I Do Q\n";
-      obj(i + 2);
-      write(
-        "<< /Length " +
-          cmd.length +
-          " >>\nstream\n" +
-          cmd +
-          "endstream\nendobj\n",
-      );
-      c.width = c.height = 1;
-      page.cleanup();
     }
-    const xref = offset;
-    write("xref\n0 " + loc.length + "\n0000000000 65535 f \n");
-    for (let i = 1; i < loc.length; i++)
-      write(String(loc[i]).padStart(10, "0") + " 00000 n \n");
-    write(
-      "trailer\n<< /Size " +
-        loc.length +
-        " /Root 1 0 R >>\nstartxref\n" +
-        xref +
-        "\n%%EOF\n",
-    );
-    download(
-      new Blob(chunks, { type: "application/pdf" }),
-      doc.name + "-oznacene.pdf",
-    );
+    download(pdf.finish(), doc.name + "-oznacene.pdf");
     msg("Označená kopie PDF je připravená. Originál nebyl změněn.");
   } catch (e) {
     msg(
