@@ -43,11 +43,11 @@ export function pageBuffer() {
       const cached = next;
       next = null;
       let canvas;
-      if (cached) {
-        const ready = await cached.result;
-        if (cached.doc === doc && cached.page === page &&
-            cached.width === width && cached.ratio === ratio) canvas = ready;
-        else if (ready) release(ready);
+      if (cached?.doc === doc && cached.page === page &&
+          cached.width === width && cached.ratio === ratio) {
+        canvas = await cached.result;
+      } else {
+        cached?.result.then((c) => { if (c) release(c); });
       }
       canvas ??= await render(doc, page, width, ratio);
       const old = document.getElementById("page");

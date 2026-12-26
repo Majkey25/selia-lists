@@ -1,4 +1,16 @@
 export const MAX_PDF = 32 * 1024 * 1024;
+export const MAX_LIBRARY = 48 * 1024 * 1024;
+export const MAX_SCORES = 1000;
+export const MAX_SETS = 5000;
+export const MAX_TRACKS = 10000;
+
+export function canAddSet(sets) {
+  return sets.length < MAX_SETS;
+}
+
+export function canAddTrack(items) {
+  return items.length < MAX_TRACKS;
+}
 export function turn(order, counts, index, page, delta) {
   if (
     ![-1, 1].includes(delta) ||

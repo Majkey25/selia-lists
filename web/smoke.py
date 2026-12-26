@@ -19,6 +19,39 @@ def picture(color):
     b=io.BytesIO()
     Image.new("RGB",(500,760),color).save(b,"JPEG")
     return {'name':color+'.jpg','mimeType':'image/jpeg','buffer':b.getvalue()}
+def check_legacy(p, atlas):
+    # The previous reader allowed more than 48 MiB across multiple scores.
+    # Select the small part and leave the other blobs untouched.
+    import base64
+    p.evaluate("""payload => Promise.race([(async () => {
+      const req = indexedDB.open('selialists-web-v1', 1);
+      req.onupgradeneeded = () => {
+        for (const name of ['scores','files','sets']) req.result.createObjectStore(name,{keyPath:'id'});
+      };
+      const db = await new Promise((ok,no) => {req.onsuccess=()=>ok(req.result);req.onerror=no});
+      const tx = db.transaction(['scores','files','sets'],'readwrite');
+      const sample = new Blob([Uint8Array.from(atob(payload), c=>c.charCodeAt(0))]);
+      const big = new Blob([new Uint8Array(24*1024*1024)]);
+      for (const id of ['a','b','c']) {
+        tx.objectStore('scores').put({id,name:'Legacy '+id,notes:{1:'soft'}});
+        tx.objectStore('files').put({id,blob:id==='c'?sample:big});
+      }
+      tx.objectStore('sets').put({id:'s',name:'Legacy set',items:['a','c','c']});
+      await new Promise((ok,no) => {tx.oncomplete=ok;tx.onabort=no});
+      db.close();
+    })(), new Promise((_,no)=>setTimeout(()=>no(Error("IndexedDB fixture timed out")),30000))])""",
+               base64.b64encode(atlas['buffer']).decode())
+    p.locator('#legacy').evaluate('e=>e.closest("details").open=true')
+    p.locator('#legacy').click()
+    expect(p.locator('#legacy-parts button')).to_have_count(2)
+    p.locator('#legacy-parts button').last.click()
+    expect(p.locator('#library')).to_contain_text('Legacy c')
+    with p.expect_download() as migrated: p.locator('#backup').click()
+    import json
+    backup = json.loads(Path(migrated.value.path()).read_bytes())
+    assert backup['scores'][-1]['notes']['1']=='soft'
+    assert backup['sets'][-1]['items']==[backup['scores'][-1]['id']]*2
+
 def main():
     server=ThreadingHTTPServer(('127.0.0.1',0),partial(Quiet,directory=str(BASE/'dist')))
     threading.Thread(target=server.serve_forever,daemon=True).start()
@@ -71,7 +104,8 @@ def main():
             p.locator('#notebtn').click()
             p.locator('#note').fill('Practice this transition')
             p.set_viewport_size({'width':480,'height':610})
-            p.wait_for_function("document.querySelector('#page').style.width === document.querySelector('#reader').clientWidth+'px'")
+            width = p.locator('#reader').evaluate('reader => reader.clientWidth')
+            expect(p.locator('#page')).to_have_attribute('style', f'width: {width}px;')
             expect(p.locator('#note')).to_be_visible()
             expect(p.locator('#note')).to_have_value('Practice this transition')
             p.locator('#save-note').click()
@@ -119,6 +153,16 @@ def main():
             p.locator('#restore').set_input_files({"name":"bad.json","mimeType":"application/json","buffer":b'{}'})
             expect(p.locator('#message')).to_contain_text("nepodařilo")
             expect(p.locator('#library .row')).to_have_count(6)
+            ctx.set_offline(False)
+            if os.name == 'nt' and os.environ.get('WEBKIT'):
+                # Windows WebKit cannot finish creating the legacy IndexedDB Blob fixture.
+                print('Skipped legacy Blob fixture on Windows WebKit. Run Chromium for this migration.')
+                p.locator('#legacy').evaluate('e=>e.closest("details").open=true')
+                p.locator('#legacy').click()
+                expect(p.locator('#message')).to_contain_text('Původní data se nezměnila')
+                expect(p.locator('#library .row')).to_have_count(6)
+            else:
+                check_legacy(p, atlas)
             assert all(method=='GET' and url.startswith(('blob:', 'data:', 'http://127.0.0.1:')) for method,url in requests)
             assert not errors, errors
             b.close();print('Passed: import, setlists, rendering, turns, notes on resize, ink, exports, offline restore, photos and rejected input.')

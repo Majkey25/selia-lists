@@ -1,10 +1,12 @@
-import { MAX_PDF, turn, move, pdfName } from "./core.mjs";
+import {
+  MAX_PDF, MAX_LIBRARY, MAX_SCORES, MAX_SETS, MAX_TRACKS,
+  canAddSet, canAddTrack, turn, move, pdfName,
+} from "./core.mjs";
 import { createImagePDF, photosToPDF } from "./photos.mjs";
 import { pageBuffer } from "./pages.mjs";
-import { legacyLibrary, removeLegacy } from "./legacy.mjs";
+import { legacyLibrary, legacyParts, removeLegacy } from "./legacy.mjs";
 
 const $ = (id) => document.getElementById(id);
-const budget = 48 * 1024 * 1024;
 const used = () => docs.reduce((sum, d) => sum + d.size, 0);
 const buffer = pageBuffer();
 const files = new Map();
@@ -220,7 +222,7 @@ const parse = async (bytes) => {
   }
 };
 async function addFiles(sources) {
-  if (sources.length + docs.length > 1000 || used() + sources.reduce((n, f) => n + f.size, 0) > budget)
+  if (sources.length + docs.length > MAX_SCORES || used() + sources.reduce((n, f) => n + f.size, 0) > MAX_LIBRARY)
     throw Error("size");
   let good = 0,
     bad = [];
@@ -308,6 +310,7 @@ $("new-set").onsubmit = (e) => {
     const input = e.target.elements.name,
       name = input.value.trim();
     if (!name) return;
+    if (!canAddSet(sets)) return msg("V knihovně může být nejvýše 5 000 setlistů.");
     const id = crypto.randomUUID();
     sets.push({ id, name, items: [] });
     dirty();
@@ -322,6 +325,7 @@ $("add-score").onsubmit = (e) => {
     const id = $("score-choice").value;
     if (!docs.some((d) => d.id === id)) return;
     const set = sets.find((s) => s.id === editing);
+    if (!canAddTrack(set.items)) return msg("V setlistu může být nejvýše 10 000 skladeb.");
     updateSet(set.id, [...set.items, id]);
   })();
 };
@@ -520,12 +524,17 @@ $("save-note").onclick = run(async () => {
 let timer;
 window.addEventListener("resize", () => {
   clearTimeout(timer);
-  timer = setTimeout(() => {
-    if (!$("reader").hidden && !busy &&
-        $("page").style.width !== Math.max(160, $("reader").clientWidth) + "px")
-      run(() => paint(true))();
-  }, 260);
+  timer = setTimeout(resizeReader, 260);
 });
+function resizeReader() {
+  if ($("reader").hidden) return;
+  if (busy) {
+    timer = setTimeout(resizeReader, 260);
+    return;
+  }
+  if (activeId && $("page").style.width !== Math.max(160, $("reader").clientWidth) + "px")
+    run(() => paint(true))();
+}
 async function offlineStatus() {
   const unavailable = () => { $("status").textContent = "Offline režim nedostupný"; };
   if (!("serviceWorker" in navigator)) return unavailable();
@@ -664,7 +673,7 @@ async function withLibraryLock(action) {
   }
 }
 async function saveLibrary() {
-  if (used() > budget) throw Error("size");
+  if (used() > MAX_LIBRARY) throw Error("size");
   const scores = [];
   for (const d of docs) {
     scores.push({ ...d, pdf: await encode(files.get(d.id)) });
@@ -685,13 +694,20 @@ $("restore").onchange = run(async (e) => {
   if (f.size > 80 * 1024 * 1024) throw Error("size");
   await withLibraryLock(async () => restore(JSON.parse(await f.text())));
 });
-async function restore(b) {
+function decodePDF(encoded) {
+  if (encoded.length > Math.ceil(MAX_PDF / 3) * 4) throw Error("size");
+  const raw = atob(encoded);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return new Blob([bytes], { type: "application/pdf" });
+}
+async function restore(b, legacyBlobs) {
   if (
     b.format !== "selia-lists-web-1" ||
     !Array.isArray(b.scores) ||
     !Array.isArray(b.sets) ||
-    b.scores.length + docs.length > 1000 ||
-    b.sets.length + sets.length > 5000
+    b.scores.length + docs.length > MAX_SCORES ||
+    b.sets.length + sets.length > MAX_SETS
   )
     throw Error("format");
   const ids = new Map(),
@@ -703,15 +719,13 @@ async function restore(b) {
       typeof s.id !== "string" ||
       ids.has(s.id) ||
       typeof s.name !== "string" ||
-      typeof s.pdf !== "string"
+      (!legacyBlobs && typeof s.pdf !== "string")
     )
       throw Error("score");
-    const raw = atob(s.pdf);
-    total += raw.length;
-    if (total > budget || raw.length > MAX_PDF) throw Error("size");
-    const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0)),
-      blob = new Blob([bytes], { type: "application/pdf" }),
-      pdf = await parse(bytes),
+    const blob = legacyBlobs ? legacyBlobs.get(s.id) : decodePDF(s.pdf);
+    total += blob.size;
+    if (total > MAX_LIBRARY || blob.size > MAX_PDF) throw Error("size");
+    const pdf = await parse(new Uint8Array(await blob.arrayBuffer())),
       pages = pdf.numPages;
     await pdf.loadingTask.destroy();
     if (pages < 1 || pages > 2000) throw Error("pages");
@@ -771,7 +785,7 @@ async function restore(b) {
     if (
       typeof s.name !== "string" ||
       !Array.isArray(s.items) ||
-      s.items.length > 10000 ||
+      s.items.length > MAX_TRACKS ||
       s.items.some((id) => !ids.has(id))
     )
       throw Error("set");
@@ -793,6 +807,7 @@ async function restore(b) {
   msg("Obnovená knihovna byla přidána.");
 }
 $("legacy").onclick = run(() => withLibraryLock(async () => {
+  $("legacy-parts").replaceChildren();
   try {
     const [scores, groups, old] = await legacyLibrary();
     if (!scores.length && !groups.length) {
@@ -800,16 +815,26 @@ $("legacy").onclick = run(() => withLibraryLock(async () => {
       return;
     }
     const blobs = new Map(old.map((f) => [f.id, f.blob]));
-    if (old.reduce((n, f) => n + f.blob.size, 0) > budget) throw Error("size");
-    for (const s of scores) s.pdf = await encode(blobs.get(s.id));
-    await restore({ format: "selia-lists-web-1", scores, sets: groups });
-  } catch {
+    const parts = legacyParts(scores, groups, blobs);
+    const load = (part) => restore({ format: "selia-lists-web-1", ...part }, blobs);
+    if (parts.length === 1) return await load(parts[0]);
+    $("legacy-parts").append(
+      elem("p", "Velkou knihovnu načti po částech. Každou část ulož zvlášť a před další obnov kartu. Setlisty obsahují jen skladby z vybrané části. Původní data zůstanou v prohlížeči."),
+      ...parts.map((part, i) => button(
+        "Část " + (i + 1) + " · " + part.scores[0].name + " (" + part.scores.length + ")",
+        () => withLibraryLock(() => load(part)),
+      )),
+    );
+    $("legacy-parts").scrollIntoView({ block: "nearest" });
+  } catch (e) {
+    if (e.message === "size") throw e;
     msg("Starší knihovnu se nepodařilo najít nebo načíst. Původní data se nezměnila.");
   }
 }));
 $("forget").onclick = run(async () => {
   if (!confirm("Trvale smazat starší knihovnu z tohoto prohlížeče? Nejdřív si ulož její zálohu.")) return;
   await removeLegacy(() => msg("Čekám na smazání. Zavři ostatní karty se starší čtečkou."));
+  $("legacy-parts").replaceChildren();
   msg("Starší knihovna byla smazána. Otevřené noty a uložené soubory zůstaly zachované.");
 });
 
