@@ -141,7 +141,8 @@ class MainActivity : AppCompatActivity() {
             .setType("application/zip")
             .putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        share.clipData = ClipData.newUri(contentResolver, "SeliaLists backup", uri)
-        startActivity(Intent.createChooser(share, getString(R.string.share_backup_chooser)))
+        val title = getString(R.string.share_backup_chooser)
+        share.clipData = ClipData.newUri(contentResolver, title, uri)
+        startActivity(Intent.createChooser(share, title))
     }
 }

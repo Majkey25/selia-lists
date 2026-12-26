@@ -26,8 +26,8 @@ android {
         applicationId = "com.majkeylab.sheetset"
         minSdk = 28
         targetSdk = 36
-        versionCode = 39
-        versionName = "1.1.2"
+        versionCode = 40
+        versionName = "1.1.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "EXTERNAL_DONATIONS_ENABLED", (distributionChannel == "github").toString())
     }

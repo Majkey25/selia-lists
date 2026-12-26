@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## [1.1.3] - 2026-12-26
+
+* SeliaLists is now CodaCue. Existing scores, set lists, annotations and backup files still work. You can scan directly from ScanGlint.
+
 ## [1.1.2] - 2026-12-26
 
 * Android prepares a complete backup or annotated PDF before opening the destination file. Replacing a longer document truncates the previous contents.

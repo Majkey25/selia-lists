@@ -1,4 +1,4 @@
-# Contributing to SeliaLists
+# Contributing to CodaCue
 
 Anyone can contribute code, tests, documentation and fixes. You do not need collaborator access.
 

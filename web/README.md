@@ -1,4 +1,4 @@
-# Selia Lists · Web
+# CodaCue · Web
 An independent Czech-language, local-first PWA for scores and setlists. It does not change or use the Android app, its database, its CI, releases, or its signing configuration.
 
 ## Build and run

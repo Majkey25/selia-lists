@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="confirm_incoming_pdfs">Geteilte PDF-Dateien zur Bibliothek hinzufügen? Dateien: %1$d</string>
-    <string name="app_name">SeliaLists</string>
+    <string name="app_name">CodaCue</string>
     <string name="tab_pdf">PDF</string>
     <string name="tab_setlists">Setlists</string>
     <string name="no_pdfs">Noch keine PDFs</string>
@@ -23,7 +23,7 @@
     <string name="create">Erstellen</string>
     <string name="files">Dateien</string>
     <string name="files_hint">PDFs auf diesem Gerät auswählen.</string>
-    <string name="scan_with_scanit">Mit SeliaScan scannen</string>
+    <string name="scan_with_scanit">Mit ScanGlint scannen</string>
     <string name="untitled_pdf_file">Unbenannt.pdf</string>
     <string name="no_setlists">Noch keine Setlists</string>
     <string name="setlist_hint">Erstelle eine Setlist für Probe oder Auftritt.</string>
@@ -55,7 +55,7 @@
     <string name="choose_pdfs">Wähle PDFs aus deiner Bibliothek.</string>
     <string name="import_first">Importiere zuerst PDFs im PDF-Tab.</string>
     <string name="action_failed">Die Aktion konnte nicht abgeschlossen werden.</string>
-    <string name="backup_needs_update">Diese Sicherung verwendet ein neueres Format. Aktualisieren Sie SeliaLists und versuchen Sie es erneut.</string>
+    <string name="backup_needs_update">Diese Sicherung verwendet ein neueres Format. Aktualisieren Sie CodaCue und versuchen Sie es erneut.</string>
     <string name="annotation_limit_reached">Diese Änderung überschreitet die Grenze für die Komplexität der Anmerkungen. Vorhandene Anmerkungen bleiben erhalten.</string>
     <string name="pdf_export_limit_reached">Diese PDF überschreitet die sichere Exportgröße für den verfügbaren Speicher. Exportieren Sie ein kleineres Dokument. Das Original bleibt erhalten.</string>
     <string name="close">Schließen</string>
@@ -191,7 +191,7 @@
     <string name="create_backup">Sicherung erstellen</string>
     <string name="create_backup_summary">Erstellt ein ZIP mit PDFs, Setlists, Anmerkungen und Einstellungen</string>
     <string name="share_backup_summary">Erstellt dasselbe ZIP und öffnet die Android-Freigabe</string>
-    <string name="restore_backup_summary">SeliaLists ersetzt aktuelle Daten; ScorePDF wird mit der Bibliothek zusammengeführt</string>
+    <string name="restore_backup_summary">CodaCue ersetzt aktuelle Daten; ScorePDF wird mit der Bibliothek zusammengeführt</string>
     <string name="about">App-Details</string>
     <string name="device_language">Gerätesprache</string>
     <string name="language_english">English</string>
@@ -245,9 +245,9 @@
     <string name="color_pink">Rosa</string>
     <string name="delete_annotation">Annotation löschen</string>
     <string name="share_backup">Sicherung teilen</string>
-    <string name="share_backup_chooser">SeliaLists-Sicherung teilen</string>
+    <string name="share_backup_chooser">CodaCue-Sicherung teilen</string>
     <string name="restore_backup">Sicherung wiederherstellen</string>
-    <string name="restore_backup_message">Eine SeliaLists-Sicherung ersetzt aktuelle PDFs, Setlists, Annotationen und Einstellungen. Eine ScorePDF-Sicherung wird hinzugefügt, ohne die aktuelle Bibliothek zu löschen.</string>
+    <string name="restore_backup_message">Eine CodaCue-Sicherung ersetzt aktuelle PDFs, Setlists, Annotationen und Einstellungen. Eine ScorePDF-Sicherung wird hinzugefügt, ohne die aktuelle Bibliothek zu löschen.</string>
     <string name="restore">Wiederherstellen</string>
     <string name="support_app">Diese App unterstützen → Buy Me a Coffee</string>
     <string name="support_app_notice">Danke für deine Unterstützung dieser App. Buy Me a Coffee wird geöffnet.</string>

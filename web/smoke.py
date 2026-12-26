@@ -85,6 +85,8 @@ def check_legacy(p, atlas):
     with p.expect_download() as migrated: p.locator('#backup').click()
     import json
     backup = json.loads(Path(migrated.value.path()).read_bytes())
+    assert migrated.value.suggested_filename == 'codacue-backup.json'
+    assert backup['format'] == 'selia-lists-web-1'
     assert backup['scores'][-1]['notes']['1']=='soft'
     assert backup['sets'][-1]['items']==[backup['scores'][-1]['id']]*2
 
