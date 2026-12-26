@@ -31,6 +31,8 @@ import cz.teply.sheetset.ui.previousPosition
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -282,14 +284,12 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             mutableState.update { it.copy(loading = true, error = null) }
             try {
-                withContext(Dispatchers.IO) {
-                    val application = getApplication<Application>()
-                    val resolver = application.contentResolver
+                writeExport(uri) { temporary ->
                     PdfExporter.export(
                         reader.file,
-                        { resolver.openOutputStream(uri, "w") ?: throw FileNotFoundException(uri.toString()) },
+                        { temporary.outputStream() },
                         reader.annotations,
-                        requireNotNull(ResourcesCompat.getFont(application, R.font.noto_music_regular)),
+                        requireNotNull(ResourcesCompat.getFont(getApplication<Application>(), R.font.noto_music_regular)),
                     )
                 }
             } catch (error: CancellationException) {
@@ -309,14 +309,13 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             mutableState.update { it.copy(loading = true, error = null) }
             try {
-                val application = getApplication<Application>()
                 annotationSaves.awaitLatest()
                 val languageTag = currentLanguageTag()
                 val settings = state.value.settings
-                withContext(Dispatchers.IO) {
-                    application.contentResolver.openOutputStream(uri, "w")?.use { output ->
+                writeExport(uri) { temporary ->
+                    temporary.outputStream().use { output ->
                         repository.createBackup(output, settings, languageTag)
-                    } ?: throw FileNotFoundException(uri.toString())
+                    }
                 }
                 mutableState.update { it.copy(loading = false) }
             } catch (error: CancellationException) {
@@ -324,6 +323,24 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
             } catch (_: Exception) {
                 mutableState.update { it.copy(loading = false, error = R.string.action_failed) }
             }
+        }
+    }
+
+    private suspend fun writeExport(uri: Uri, generate: suspend (File) -> Unit): Unit = withContext(Dispatchers.IO) {
+        val application = getApplication<Application>()
+        val temporary = File.createTempFile("export-", ".tmp", application.cacheDir)
+        try {
+            // Opening the provider with truncation can immediately erase the previous document.
+            generate(temporary)
+            check(temporary.length() > 0)
+            temporary.inputStream().use { input ->
+                currentCoroutineContext().ensureActive()
+                val output = application.contentResolver.openOutputStream(uri, "wt")
+                    ?: throw FileNotFoundException(uri.toString())
+                output.use { input.copyTo(it) }
+            }
+        } finally {
+            temporary.delete()
         }
     }
 
@@ -579,8 +596,10 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
             if (!temporary.renameTo(destination)) {
                 throw IllegalStateException("Could not prepare shared backup")
             }
+            // FileProvider caches its roots per authority. Resolve them from the same
+            // process context as the provider, even when a caller wraps the cache directory.
             FileProvider.getUriForFile(
-                application,
+                application.applicationContext,
                 "${application.packageName}.files",
                 destination,
             )
