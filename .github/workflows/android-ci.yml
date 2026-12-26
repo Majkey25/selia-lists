@@ -23,6 +23,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Install Blood and the Android NDK
+        run: bash tools/setup-blood.sh
+      - name: Verify the ink geometry kernel
+        working-directory: blood
+        run: blood test --engine vm
       - uses: gradle/actions/setup-gradle@v6
       - name: Test, lint, and build
         run: ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease -PdistributionChannel=play --no-daemon --console=plain

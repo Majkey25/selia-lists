@@ -1,6 +1,6 @@
 # Google Play Console publication worksheet
 
-Use these answers for the SeliaLists `1.0.0` closed-test AAB after artifact verification. Re-audit the artifact if the manifest, dependencies, external links, or data handling change.
+Use these answers for the SeliaLists `1.1.1` AAB after artifact verification. Re-audit the artifact if the manifest, dependencies, external links, or data handling change.
 
 ## Distribution channels
 
@@ -14,8 +14,8 @@ Build a signed GitHub installation APK separately with `:app:assembleRelease -Pd
 |---|---|
 | App name | `SeliaLists` |
 | Package | `com.majkeylab.sheetset` |
-| Version code | `36` |
-| Version name | `1.0.0` |
+| Version code | `38` |
+| Version name | `1.1.1` |
 | Default language | English (United States) |
 | App or game | App |
 | Category | Music & Audio |
@@ -107,11 +107,11 @@ Use the verified legal name, address, phone, and account type already stored in 
 
 ### English
 
-> Page turns no longer show a black screen. The next page and the next song in a setlist are ready before you turn, and pages follow your finger when you swipe. Zoomed notes stay sharp. Fast pen strokes keep their curves. Please try a setlist with several songs and tell us how page turns feel on your device.
+> On supported Android devices, selection and erasing now use native calculations for long pen and highlighter strokes. Your scores and annotations keep the same format.
 
 ### Čeština
 
-> Při otáčení stránek už neproblikne černá obrazovka. Další stránka i další skladba v setlistu jsou připravené předem a při přejetí jde stránka za prstem. Noty zůstávají ostré i po přiblížení a rychlé tahy perem mají hladké křivky. Zkuste prosím setlist s několika skladbami a napište nám, jak se na vašem zařízení otáčejí stránky.
+> Na podporovaných zařízeních s Androidem jsme upravili výpočet výběru a mazání dlouhých tahů pera a zvýrazňovače. Formát not a poznámek zůstává stejný.
 
 ## App content
 

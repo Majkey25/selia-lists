@@ -45,7 +45,7 @@ SeliaLists requires Android 9 or newer.
 
 ## Build
 
-Requirements: JDK 17 and Android SDK 36.
+Install JDK 17, Android SDK 36, Android NDK 28.2.13676358, Python 3 and [Blood 0.0.23](https://github.com/anomalyco/blood/releases/tag/v0.0.23). Put `blood` on your PATH. Gradle builds the ARM64 ink geometry kernel and JNI bridge from [source](blood). Other ABIs use Kotlin. The APK includes the [Blood runtime notice](third_party/BLOOD-MIT.txt).
 
 ```powershell
 .\gradlew.bat testDebugUnitTest lintDebug assembleDebug --no-daemon --console=plain

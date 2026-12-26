@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## [1.1.1] - 2026-12-26
+
+* On ARM64, selection and erasing use Blood to test long pen and highlighter strokes against the page. Other devices keep the Kotlin implementation.
+
 ## [0.6.0-alpha.1] - 2026-12-23
 
 ### Added

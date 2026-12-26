@@ -18,6 +18,7 @@ require(distributionChannel == null || distributionChannel in setOf("play", "git
 }
 
 android {
+    ndkVersion = "28.2.13676358"
     namespace = "cz.teply.sheetset"
     compileSdk = 36
 
@@ -25,8 +26,8 @@ android {
         applicationId = "com.majkeylab.sheetset"
         minSdk = 28
         targetSdk = 36
-        versionCode = 37
-        versionName = "1.1.0"
+        versionCode = 38
+        versionName = "1.1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "EXTERNAL_DONATIONS_ENABLED", (distributionChannel == "github").toString())
     }
@@ -90,6 +91,20 @@ tasks.matching { it.name == "packageReleaseBundle" }.configureEach {
 kotlin {
     jvmToolchain(17)
 }
+
+val bloodJni = layout.buildDirectory.dir("generated/blood/jniLibs")
+val ndkHome = androidComponents.sdkComponents.ndkDirectory
+val buildBlood = tasks.register<Exec>("buildBlood") {
+    val script = rootProject.file("tools/build-blood.py")
+    val python = if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3"
+    inputs.file(script)
+    inputs.files(rootProject.fileTree("blood") { include("*.blood", "*.c", "*.h") })
+    inputs.property("ndkVersion", android.ndkVersion)
+    outputs.dir(bloodJni)
+    commandLine(python, script, "seliaink", ndkHome.get(), bloodJni.get())
+}
+android.sourceSets.getByName("main").jniLibs.directories.add(bloodJni.get().asFile.absolutePath)
+tasks.named("preBuild") { dependsOn(buildBlood) }
 
 dependencies {
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
