@@ -1,4 +1,4 @@
-import { MAX_LIBRARY, MAX_SCORES } from "./core.mjs";
+import { MAX_LIBRARY, MAX_SCORES, MAX_SETS, MAX_TRACKS } from "./core.mjs";
 
 // Keep each import small enough to back up. Do not copy the blobs into base64.
 export function legacyParts(scores, sets, blobs) {
@@ -13,17 +13,26 @@ export function legacyParts(scores, sets, blobs) {
     parts.at(-1).push(score);
     bytes += size;
   }
-  if (parts.length === 1) return [{ scores, sets }];
-  return parts.map((part, index) => {
+  const result = [];
+  parts.forEach((part, index) => {
     const ids = new Set(part.map((s) => s.id));
     const groups = [];
     for (const group of sets) {
-      const items = group.items.filter((id) => ids.has(id));
-      if (items.length || (!index && !group.items.length))
-        groups.push({ ...group, items });
+      if (!group.items.length && index === 0) groups.push(group);
+      const items = group.items.filter(id => ids.has(id));
+      for (let i = 0; i < items.length; i += MAX_TRACKS) {
+        const name = items.length > MAX_TRACKS
+          ? group.name.slice(0, 100) + " · " + (i / MAX_TRACKS + 1)
+          : group.name;
+        groups.push({ name, items: items.slice(i, i + MAX_TRACKS) });
+      }
     }
-    return { scores: part, sets: groups };
+    // Every chunk must be restorable on its own, including its source scores.
+    if (!groups.length) result.push({ scores: part, sets: [] });
+    for (let i = 0; i < groups.length; i += MAX_SETS)
+      result.push({ scores: part, sets: groups.slice(i, i + MAX_SETS) });
   });
+  return result;
 }
 
 // The previous reader saved scores to the shared Pages origin. Only open

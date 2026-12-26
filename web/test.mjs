@@ -12,6 +12,20 @@ test("editing cannot exceed the limits used by backup restore", () => {
   }
 });
 
+test("legacy setlists and their entries can also exceed restore limits", () => {
+  const sets = Array.from({ length: 5001 }, (_, i) => ({ name: String(i), items: [] }));
+  const empty = legacyParts([], sets, new Map());
+  assert.deepEqual(empty.map(part => part.sets.length), [5000, 1]);
+  const items = Array(10001).fill("a");
+  sets[0].items = items;
+  const parts = legacyParts([{ id: "a" }], sets, new Map([["a", { size: 12 }]]));
+  assert.deepEqual(parts.map(p => p.sets.length), [5000, 2]);
+  assert.ok(parts.every(p => p.scores[0].id === "a"));
+  const split = parts[0].sets.slice(0, 2);
+  assert.deepEqual(split.map(s => s.items.length), [10000, 1]);
+  assert.deepEqual(split.flatMap(s => s.items), items);
+});
+
 test("legacy scores stay accessible above the backup limit, including repeats and notes", () => {
   const scores = [{ id: "a", notes: { 1: "quiet" } }, { id: "b" }, { id: "c" }];
   const blobs = new Map(scores.map(({ id }) => [id, { size: (id === "c" ? 23 : 25) * 1024 * 1024 }]));

@@ -819,9 +819,9 @@ $("legacy").onclick = run(() => withLibraryLock(async () => {
     const load = (part) => restore({ format: "selia-lists-web-1", ...part }, blobs);
     if (parts.length === 1) return await load(parts[0]);
     $("legacy-parts").append(
-      elem("p", "Velkou knihovnu načti po částech. Každou část ulož zvlášť a před další obnov kartu. Setlisty obsahují jen skladby z vybrané části. Původní data zůstanou v prohlížeči."),
+      elem("p", "Každou část ulož zvlášť a před další obnov kartu. Setlisty obsahují jen skladby dané části. Dlouhé setlisty se rozdělí, některé noty se mohou opakovat. Původní data zůstanou v prohlížeči."),
       ...parts.map((part, i) => button(
-        "Část " + (i + 1) + " · " + part.scores[0].name + " (" + part.scores.length + ")",
+        "Část " + (i + 1) + " · " + (part.scores[0]?.name || "Setlisty") + " (" + part.scores.length + ")",
         () => withLibraryLock(() => load(part)),
       )),
     );
