@@ -14,7 +14,7 @@ Build a signed GitHub installation APK separately with `:app:assembleRelease -Pd
 |---|---|
 | App name | `SeliaLists` |
 | Package | `com.majkeylab.sheetset` |
-| Version code | `35` |
+| Version code | `36` |
 | Version name | `1.0.0` |
 | Default language | English (United States) |
 | App or game | App |
