@@ -596,8 +596,10 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
             if (!temporary.renameTo(destination)) {
                 throw IllegalStateException("Could not prepare shared backup")
             }
+            // FileProvider caches its roots per authority. Resolve them from the same
+            // process context as the provider, even when a caller wraps the cache directory.
             FileProvider.getUriForFile(
-                application,
+                application.applicationContext,
                 "${application.packageName}.files",
                 destination,
             )
