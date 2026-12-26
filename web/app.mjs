@@ -712,7 +712,7 @@ async function saveLibrary() {
     { type: "application/json" },
   );
   if (b.size > 80 * 1024 * 1024) throw Error("size");
-  download(b, "selia-lists-backup.json");
+  download(b, "codacue-backup.json");
   changed = false;
   msg("Před zavřením ověř, že se soubor JSON uložil do Souborů.");
 }

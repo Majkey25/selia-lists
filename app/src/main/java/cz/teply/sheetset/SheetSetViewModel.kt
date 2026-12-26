@@ -570,7 +570,8 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
         }
         val files = directory.listFiles().orEmpty().filter { file ->
             val name = file.name.removePrefix(".")
-            file.isFile && (name.startsWith(BACKUP_FILE_BASENAME) || name.startsWith("SheetSet-Backup"))
+            file.isFile && (name.startsWith(BACKUP_FILE_BASENAME) ||
+                name.startsWith("SeliaLists-Backup") || name.startsWith("SheetSet-Backup"))
         }
         val oldestAllowed = System.currentTimeMillis() - SHARED_BACKUP_MAX_AGE_MS
         files.filter { !it.name.startsWith(".") && it.extension == "zip" }

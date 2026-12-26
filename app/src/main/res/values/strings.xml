@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">SeliaLists</string>
+    <string name="app_name">CodaCue</string>
     <string name="tab_pdf">PDF</string>
     <string name="tab_setlists">Setlists</string>
     <string name="no_pdfs">No PDFs yet</string>
@@ -23,7 +23,7 @@
     <string name="create">Create</string>
     <string name="files">Files</string>
     <string name="files_hint">Choose PDFs from this device.</string>
-    <string name="scan_with_scanit">Scan with SeliaScan</string>
+    <string name="scan_with_scanit">Scan with ScanGlint</string>
     <string name="untitled_pdf_file">Untitled.pdf</string>
     <string name="no_setlists">No setlists yet</string>
     <string name="setlist_hint">Create a setlist for your next rehearsal or show.</string>
@@ -55,7 +55,7 @@
     <string name="choose_pdfs">Choose PDFs from your library.</string>
     <string name="import_first">Import PDFs in the PDF tab first.</string>
     <string name="action_failed">The action could not be completed.</string>
-    <string name="backup_needs_update">This backup uses a newer format. Update SeliaLists and try again.</string>
+    <string name="backup_needs_update">This backup uses a newer format. Update CodaCue and try again.</string>
     <string name="annotation_limit_reached">This change exceeds the annotation complexity limit. Existing annotations were kept.</string>
     <string name="pdf_export_limit_reached">This PDF exceeds the safe export size for the available memory. Export a smaller document. The original was kept.</string>
     <string name="close">Close</string>
@@ -191,7 +191,7 @@
     <string name="create_backup">Create backup</string>
     <string name="create_backup_summary">Create a ZIP with PDFs, setlists, annotations, and settings</string>
     <string name="share_backup_summary">Create the same ZIP and open Android sharing</string>
-    <string name="restore_backup_summary">SeliaLists replaces current data; ScorePDF merges into the library</string>
+    <string name="restore_backup_summary">CodaCue replaces current data; ScorePDF merges into the library</string>
     <string name="about">App details</string>
     <string name="device_language">Device language</string>
     <string name="language_english">English</string>
@@ -245,9 +245,9 @@
     <string name="color_pink">Pink</string>
     <string name="delete_annotation">Delete annotation</string>
     <string name="share_backup">Share backup</string>
-    <string name="share_backup_chooser">Share SeliaLists backup</string>
+    <string name="share_backup_chooser">Share CodaCue backup</string>
     <string name="restore_backup">Restore backup</string>
-    <string name="restore_backup_message">A SeliaLists backup replaces current PDFs, setlists, annotations, and settings. A ScorePDF backup is added without deleting the current library.</string>
+    <string name="restore_backup_message">A CodaCue backup replaces current PDFs, setlists, annotations, and settings. A ScorePDF backup is added without deleting the current library.</string>
     <string name="restore">Restore</string>
     <string name="support_app">Support this app → Buy Me a Coffee</string>
     <string name="support_app_notice">Thank you for supporting this app. This opens Buy Me a Coffee.</string>

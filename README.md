@@ -1,4 +1,4 @@
-# SeliaLists
+# CodaCue
 
 Offline Android PDF organizer for musicians. Import scores, build unlimited setlists, write annotations, and export a marked-up copy. No account, ads, analytics, cloud service, or Internet permission.
 
@@ -9,9 +9,9 @@ Offline Android PDF organizer for musicians. Import scores, build unlimited setl
 ![Offline only](https://img.shields.io/badge/offline-only-111111.svg)
 
 <p align="center">
-  <img src="site/assets/home.png" alt="SeliaLists phone library with Menu and Import PDF actions" width="260">
-  <img src="site/assets/reader.png" alt="SeliaLists phone PDF editor with compact annotation tools and one color control" width="260">
-  <img src="site/assets/tablet.png" alt="SeliaLists tablet library with a left navigation rail" width="420">
+  <img src="site/assets/home.png" alt="CodaCue phone library with Menu and Import PDF actions" width="260">
+  <img src="site/assets/reader.png" alt="CodaCue phone PDF editor with compact annotation tools and one color control" width="260">
+  <img src="site/assets/tablet.png" alt="CodaCue tablet library with a left navigation rail" width="420">
 </p>
 
 ## What it does
@@ -31,17 +31,17 @@ Offline Android PDF organizer for musicians. Import scores, build unlimited setl
 - Supports persistent Light and Dark themes with readable neutral-gray reader and editor controls.
 - Preserves the imported original and exports a new annotated PDF.
 - Backs up and safely restores PDFs, setlists, annotations, settings, and language in a validated ZIP.
-- Imports ScorePDF backup ZIPs as a non-destructive merge and shares SeliaLists backups through Android.
+- Imports ScorePDF backup ZIPs as a non-destructive merge and shares CodaCue backups through Android.
 - Uses English, Czech, Slovak, German, Polish, or the Android device language.
 - **Add score** accepts PDFs, a full-resolution camera capture or up to 12 selected photos. A photo selection becomes one score in the order returned by Android.
-- **Scan** opens a compatible SeliaScan scanner and imports its PDF. Older installations use Google Play services directly. If the scanner is unavailable, you can still take a photo or choose photos.
+- **Scan** opens a compatible ScanGlint scanner and imports its PDF. Older installations use Google Play services directly. If the scanner is unavailable, you can still take a photo or choose photos.
 - **Page** and **Tools** let you crop one page or all pages. Reset restores the margins. Annotations stay aligned, and exports reflect the crop. Backups keep the full original.
 
 ## Install
 
 Download test builds from [GitHub Releases](https://github.com/Majkey25/selia-lists/releases). Google Play closed-test builds use the same source and the Play Console preparation documented in this repository.
 
-SeliaLists requires Android 9 or newer.
+CodaCue requires Android 9 or newer.
 
 ## Build
 
@@ -76,7 +76,7 @@ flowchart TD
 
 [PdfPageView](app/src/main/java/cz/teply/sheetset/pdf/PdfPageView.kt) and [PdfExporter](app/src/main/java/cz/teply/sheetset/pdf/PdfExporter.kt) call the same [drawing code](app/src/main/java/cz/teply/sheetset/pdf/AnnotationRenderer.kt). To move editable marks to another device, use a library backup. Importing the exported PDF gives you the rendered marks as page content.
 
-SeliaLists uses one Android application module, Jetpack Compose, and platform PDF APIs. `LibraryRepository` stores PDFs and an atomic JSON catalog. Versioned typed annotations migrate old pen and highlighter data. `PdfPageView` and `PdfExporter` share one renderer so the on-screen page matches the non-destructive exported copy. Restore validates the complete ZIP in staging before an atomic directory swap with rollback.
+CodaCue uses one Android application module, Jetpack Compose, and platform PDF APIs. `LibraryRepository` stores PDFs and an atomic JSON catalog. Versioned typed annotations migrate old pen and highlighter data. `PdfPageView` and `PdfExporter` share one renderer so the on-screen page matches the non-destructive exported copy. Restore validates the complete ZIP in staging before an atomic directory swap with rollback.
 
 `PdfPageLoader` renders pages for every reader view on one worker. The page on screen always comes first, then the visible region of a zoomed page, then the neighbors. A memory budget based on the device limits how many pages stay ready.
 

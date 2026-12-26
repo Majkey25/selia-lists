@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="confirm_incoming_pdfs">Pridať zdieľané PDF do knižnice? Počet súborov: %1$d</string>
-    <string name="app_name">SeliaLists</string>
+    <string name="app_name">CodaCue</string>
     <string name="tab_pdf">PDF</string>
     <string name="tab_setlists">Setlisty</string>
     <string name="no_pdfs">Zatiaľ žiadne PDF</string>
@@ -23,7 +23,7 @@
     <string name="create">Vytvoriť</string>
     <string name="files">Súbory</string>
     <string name="files_hint">Vyberte PDF z tohto zariadenia.</string>
-    <string name="scan_with_scanit">Skenovať pomocou SeliaScan</string>
+    <string name="scan_with_scanit">Skenovať pomocou ScanGlint</string>
     <string name="untitled_pdf_file">Bez názvu.pdf</string>
     <string name="no_setlists">Zatiaľ žiadne setlisty</string>
     <string name="setlist_hint">Vytvorte setlist na skúšku alebo koncert.</string>
@@ -55,7 +55,7 @@
     <string name="choose_pdfs">Vyberte PDF z knižnice.</string>
     <string name="import_first">Najprv importujte PDF na karte PDF.</string>
     <string name="action_failed">Akciu sa nepodarilo dokončiť.</string>
-    <string name="backup_needs_update">Táto záloha používa novší formát. Aktualizujte SeliaLists a skúste to znova.</string>
+    <string name="backup_needs_update">Táto záloha používa novší formát. Aktualizujte CodaCue a skúste to znova.</string>
     <string name="annotation_limit_reached">Táto zmena prekračuje limit zložitosti anotácií. Doterajšie anotácie zostali zachované.</string>
     <string name="pdf_export_limit_reached">Toto PDF prekračuje bezpečnú veľkosť exportu pre dostupnú pamäť. Exportujte menší dokument. Originál zostal zachovaný.</string>
     <string name="close">Zavrieť</string>
@@ -195,7 +195,7 @@
     <string name="create_backup">Vytvoriť zálohu</string>
     <string name="create_backup_summary">Vytvorí ZIP s PDF, setlistami, anotáciami a nastaveniami</string>
     <string name="share_backup_summary">Vytvorí rovnaký ZIP a otvorí zdieľanie Androidu</string>
-    <string name="restore_backup_summary">SeliaLists nahradí aktuálne dáta; ScorePDF sa zlúči s knižnicou</string>
+    <string name="restore_backup_summary">CodaCue nahradí aktuálne dáta; ScorePDF sa zlúči s knižnicou</string>
     <string name="about">Podrobnosti aplikácie</string>
     <string name="device_language">Jazyk zariadenia</string>
     <string name="language_english">English</string>
@@ -249,9 +249,9 @@
     <string name="color_pink">Ružová</string>
     <string name="delete_annotation">Odstrániť anotáciu</string>
     <string name="share_backup">Zdieľať zálohu</string>
-    <string name="share_backup_chooser">Zdieľať zálohu SeliaLists</string>
+    <string name="share_backup_chooser">Zdieľať zálohu CodaCue</string>
     <string name="restore_backup">Obnoviť zálohu</string>
-    <string name="restore_backup_message">Záloha SeliaLists nahradí aktuálne PDF, setlisty, anotácie a nastavenia. Záloha ScorePDF sa pridá bez vymazania aktuálnej knižnice.</string>
+    <string name="restore_backup_message">Záloha CodaCue nahradí aktuálne PDF, setlisty, anotácie a nastavenia. Záloha ScorePDF sa pridá bez vymazania aktuálnej knižnice.</string>
     <string name="restore">Obnoviť</string>
     <string name="support_app">Podporiť túto aplikáciu → Buy Me a Coffee</string>
     <string name="support_app_notice">Ďakujeme za podporu tejto aplikácie. Otvára sa Buy Me a Coffee.</string>

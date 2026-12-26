@@ -1,6 +1,6 @@
 # Google Play Console publication worksheet
 
-Use these answers for the SeliaLists `1.1.1` AAB after artifact verification. Re-audit the artifact if the manifest, dependencies, external links, or data handling change.
+Use these answers for the CodaCue `1.1.1` AAB after artifact verification. Re-audit the artifact if the manifest, dependencies, external links, or data handling change.
 
 ## Distribution channels
 
@@ -12,7 +12,7 @@ Build a signed GitHub installation APK separately with `:app:assembleRelease -Pd
 
 | Field | Value |
 |---|---|
-| App name | `SeliaLists` |
+| App name | `CodaCue` |
 | Package | `com.majkeylab.sheetset` |
 | Version code | `38` |
 | Version name | `1.1.1` |
@@ -31,7 +31,7 @@ Use the verified legal name, address, phone, and account type already stored in 
 
 ### App name
 
-> SeliaLists
+> CodaCue
 
 ### Short description
 
@@ -39,7 +39,7 @@ Use the verified legal name, address, phone, and account type already stored in 
 
 ### Full description
 
-> SeliaLists is a focused PDF score library for rehearsals, practice, and performance.
+> CodaCue is a focused PDF score library for rehearsals, practice, and performance.
 >
 > Import one or more PDFs, organize them with labels and search, and build unlimited setlists with direct drag ordering. Open a score or setlist and move through every page without returning to the library.
 >
@@ -63,13 +63,13 @@ Use the verified legal name, address, phone, and account type already stored in 
 > - validated ZIP backup, restore, and sharing
 > - non-destructive import of compatible ScorePDF backup ZIPs
 >
-> SeliaLists works offline and has no account, ads, analytics, subscription, tracking SDK, cloud library, or app-owned Internet permission. Imported originals remain unchanged. Add photos or scan pages directly to PDF with compatible SeliaScan versions or the Google Play services document scanner. Crop one page or all pages without changing the source.
+> CodaCue works offline and has no account, ads, analytics, subscription, tracking SDK, cloud library, or app-owned Internet permission. Imported originals remain unchanged. Add photos or scan pages directly to PDF with compatible ScanGlint versions or the Google Play services document scanner. Crop one page or all pages without changing the source.
 
 ## Czech listing
 
 ### App name
 
-> SeliaLists
+> CodaCue
 
 ### Short description
 
@@ -77,7 +77,7 @@ Use the verified legal name, address, phone, and account type already stored in 
 
 ### Full description
 
-> SeliaLists je přehledná knihovna PDF not pro zkoušky, cvičení a vystoupení.
+> CodaCue je přehledná knihovna PDF not pro zkoušky, cvičení a vystoupení.
 >
 > Importujte jedno nebo více PDF, organizujte je pomocí štítků a vyhledávání a vytvářejte neomezené setlisty s přímým řazením přetažením. Otevřete skladbu nebo setlist a procházejte všechny stránky bez návratu do knihovny.
 >
@@ -101,7 +101,7 @@ Use the verified legal name, address, phone, and account type already stored in 
 > - ověřená ZIP záloha, obnovení a sdílení
 > - nedestruktivní import kompatibilních ScorePDF záloh
 >
-> SeliaLists funguje offline a neobsahuje účet, reklamy, analytiku, předplatné, sledovací SDK, cloudovou knihovnu ani vlastní přístup k internetu. Importované originály zůstávají beze změny. Přidejte fotky nebo naskenujte stránky rovnou do PDF pomocí kompatibilní verze SeliaScan nebo skeneru služeb Google Play. Ořízněte jednu nebo všechny stránky bez změny originálu.
+> CodaCue funguje offline a neobsahuje účet, reklamy, analytiku, předplatné, sledovací SDK, cloudovou knihovnu ani vlastní přístup k internetu. Importované originály zůstávají beze změny. Přidejte fotky nebo naskenujte stránky rovnou do PDF pomocí kompatibilní verze ScanGlint nebo skeneru služeb Google Play. Ořízněte jednu nebo všechny stránky bez změny originálu.
 
 ## Closed-test release notes
 
@@ -133,7 +133,7 @@ Use the verified legal name, address, phone, and account type already stored in 
 
 Reviewer note:
 
-> SeliaLists requires no account. Tap Add score, then Import PDF to select a PDF through Android's document picker, or restore a compatible backup from Menu. The app works offline. App details, Privacy policy, language, reader, annotation, backup, and restore settings are available from the top-left menu.
+> CodaCue requires no account. Tap Add score, then Import PDF to select a PDF through Android's document picker, or restore a compatible backup from Menu. The app works offline. App details, Privacy policy, language, reader, annotation, backup, and restore settings are available from the top-left menu.
 
 ## Data safety
 
@@ -141,31 +141,31 @@ Reviewer note:
 |---|---|
 | Does the app collect user data? | No |
 | Does the app share user data with the developer or third parties? | No |
-| Is data encrypted in transit? | Not applicable; SeliaLists has no app-owned network transmission |
-| Can users request account deletion? | Not applicable; SeliaLists has no accounts |
+| Is data encrypted in transit? | Not applicable; CodaCue has no app-owned network transmission |
+| Can users request account deletion? | Not applicable; CodaCue has no accounts |
 
-User-selected exports and shares are not developer collection. Android document providers, share recipients, browsers, Google Play, GitHub, SeliaScan, and Buy Me a Coffee operate under their own terms after the user explicitly chooses them.
+User-selected exports and shares are not developer collection. Android document providers, share recipients, browsers, Google Play, GitHub, ScanGlint, and Buy Me a Coffee operate under their own terms after the user explicitly chooses them.
 
 ## Payments and support
 
-Google Play builds contain no external donation or Buy Me a Coffee action. GitHub builds retain the optional external support link, which provides no feature, entitlement, badge, priority, digital content, or service. SeliaLists has no billing SDK and no paid functionality.
+Google Play builds contain no external donation or Buy Me a Coffee action. GitHub builds retain the optional external support link, which provides no feature, entitlement, badge, priority, digital content, or service. CodaCue has no billing SDK and no paid functionality.
 
 ## Asset checklist
 
 - `assets/icon.png`: 512 × 512 RGBA PNG, 32-bit with alpha, under 1,024 KB.
 - `assets/feature-graphic.png`: 1024 × 500 RGB PNG without alpha.
 - `assets/en-US/phone/01-library.png` through `06-reader-settings.png`: six 1080-pixel-wide RGB PNG screenshots from Android 10 QA.
-- The screenshots show only SeliaLists and the synthetic `SheetSet QA Score`; no private or copyrighted music is present.
+- The screenshots show only CodaCue and the synthetic `SheetSet QA Score`; no private or copyrighted music is present.
 - No copyrighted scores, rankings, prices, Play badges, donation promotion, device frames, or unfinished features.
 
 Upload phone screenshots in this order: library, clean reader, compact annotation toolbar, color picker, App details, Reader settings.
 
 Alt text:
 
-1. `SeliaLists PDF library with search, sorting, labels, and one synthetic QA score.`
-2. `A synthetic music score open in the SeliaLists reader.`
-3. `Compact SeliaLists annotation toolbar with direct pen, highlighter, eraser, selection, color, undo, and redo controls.`
-4. `SeliaLists color picker with eight clear annotation colors.`
+1. `CodaCue PDF library with search, sorting, labels, and one synthetic QA score.`
+2. `A synthetic music score open in the CodaCue reader.`
+3. `Compact CodaCue annotation toolbar with direct pen, highlighter, eraser, selection, color, undo, and redo controls.`
+4. `CodaCue color picker with eight clear annotation colors.`
 5. `App details with version, Android requirement, Privacy policy, and source links. The Google Play build has no donation button.`
 6. `Reader settings for page layout, page turning, control visibility, and page fit.`
 

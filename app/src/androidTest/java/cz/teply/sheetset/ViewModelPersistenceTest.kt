@@ -420,7 +420,7 @@ class ViewModelPersistenceTest {
                 check(cursor.moveToFirst())
                 cursor.getString(0)
             }
-            assertTrue(displayName.startsWith("SeliaLists-Backup-") && displayName.endsWith(".zip"))
+            assertTrue(displayName.startsWith("CodaCue-Backup-") && displayName.endsWith(".zip"))
             val restored = LibraryRepository(File(root, "shared-restore-$index"))
             requireNotNull(application.contentResolver.openInputStream(uri)).use { restored.restoreBackup(it) }
             assertEquals(score.id, restored.load().scores.single().id)
@@ -436,7 +436,7 @@ class ViewModelPersistenceTest {
         val recent = listOf(
             "SheetSet-Backup.zip",
             "SeliaLists-Backup-2.zip",
-            "SheetSet-Backup-3.zip",
+            "CodaCue-Backup-3.zip",
             "SeliaLists-Backup-4.zip",
         ).mapIndexed { index, name ->
             File(directory, name).apply {
@@ -448,7 +448,11 @@ class ViewModelPersistenceTest {
             writeText("Expired cached export")
             check(setLastModified(now - 25L * 60L * 60L * 1_000L))
         }
-        val abandoned = listOf(".SheetSet-Backup.tmp", ".SeliaLists-Backup-abandoned.tmp").map { name ->
+        val abandoned = listOf(
+            ".SheetSet-Backup.tmp",
+            ".SeliaLists-Backup-abandoned.tmp",
+            ".CodaCue-Backup-abandoned.tmp",
+        ).map { name ->
             File(directory, name).apply { writeText("Interrupted export") }
         }
         val ready = CompletableDeferred<Uri>()

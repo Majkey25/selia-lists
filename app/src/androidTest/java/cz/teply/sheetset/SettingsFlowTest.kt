@@ -379,7 +379,7 @@ class SettingsFlowTest {
     }
 
     @Test
-    fun createBackupSuggestsTheSeliaListsZipName() {
+    fun createBackupSuggestsTheCodaCueZipName() {
         setSettingsContent()
         openMenuPage("Backup and restore")
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -395,7 +395,7 @@ class SettingsFlowTest {
         try {
             composeRule.onNodeWithText("Create backup").performClick()
             composeRule.waitForIdle()
-            assertEquals("SeliaLists-Backup.zip", request?.getStringExtra(Intent.EXTRA_TITLE))
+            assertEquals("CodaCue-Backup.zip", request?.getStringExtra(Intent.EXTRA_TITLE))
             assertEquals("application/zip", request?.type)
         } finally {
             instrumentation.removeMonitor(monitor)

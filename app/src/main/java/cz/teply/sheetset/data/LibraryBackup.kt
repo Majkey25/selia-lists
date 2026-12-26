@@ -25,7 +25,7 @@ import java.util.zip.ZipOutputStream
 
 private const val BACKUP_FORMAT = "sheetset-backup"
 private const val BACKUP_VERSION = 2
-internal const val BACKUP_FILE_BASENAME = "SeliaLists-Backup"
+internal const val BACKUP_FILE_BASENAME = "CodaCue-Backup"
 // ponytail: 1 GiB bounds untrusted ZIPs; raise after testing larger real libraries.
 internal const val MAX_BACKUP_BYTES = 1L * 1024L * 1024L * 1024L
 internal const val MAX_BACKUP_ENTRIES = 20_000
