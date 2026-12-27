@@ -114,9 +114,22 @@ class LibraryRepository(private val root: File) {
         null
     }
 
-    suspend fun createSetlist(name: String): Setlist {
-        val id = UUID.randomUUID().toString()
-        return updateCatalog { it.createSetlist(name, id) }.setlists.first { it.id == id }
+    suspend fun createSetlist(
+        name: String,
+        scoreIds: List<String> = emptyList(),
+        request: SelectionRequest? = null,
+    ): Setlist {
+        val requestId = request?.id
+        val id = requestId ?: UUID.randomUUID().toString()
+        return updateCatalog { catalog ->
+            if (requestId != null && catalog.setlists.any { it.id == id }) catalog
+            else {
+                // A late retry must not recreate a setlist the user already deleted.
+                require(requestId == null || requestId !in catalog.selectionReceipts)
+                request?.requireHistory(catalog.selectionReceipts)
+                catalog.createSetlist(name, id).addScoresToSetlist(id, scoreIds).recordSelection(requestId)
+            }
+        }.setlists.first { it.id == id }
     }
 
     suspend fun renameScore(scoreId: String, title: String) {
@@ -163,9 +176,19 @@ class LibraryRepository(private val root: File) {
     suspend fun addScoreToSetlist(setlistId: String, scoreId: String) =
         addScoresToSetlist(setlistId, listOf(scoreId))
 
-    suspend fun addScoresToSetlist(setlistId: String, scoreIds: List<String>) {
-        if (scoreIds.isEmpty()) return
-        updateCatalog { it.addScoresToSetlist(setlistId, scoreIds) }
+    suspend fun addScoresToSetlist(
+        setlistId: String,
+        scoreIds: List<String>,
+        request: SelectionRequest? = null,
+    ): Setlist? {
+        if (scoreIds.isEmpty()) return null
+        return updateCatalog { catalog ->
+            if (request != null && request.id in catalog.selectionReceipts) catalog
+            else {
+                request?.requireHistory(catalog.selectionReceipts)
+                catalog.addScoresToSetlist(setlistId, scoreIds).recordSelection(request?.id)
+            }
+        }.setlists.first { it.id == setlistId }
     }
 
     suspend fun removeScoreFromSetlist(displayed: Setlist, index: Int) {

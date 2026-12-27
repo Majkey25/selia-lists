@@ -1,6 +1,6 @@
 # Google Play Console publication worksheet
 
-Use these answers for the CodaCue `1.1.3` AAB after artifact verification. Re-audit the artifact if the manifest, dependencies, external links, or data handling change.
+Use these answers for the CodaCue `1.2.0` AAB after artifact verification. Re-audit the artifact if the manifest, dependencies, external links, or data handling change.
 
 ## Distribution channels
 
@@ -14,8 +14,8 @@ Build a signed GitHub installation APK separately with `:app:assembleRelease -Pd
 |---|---|
 | App name | `CodaCue` |
 | Package | `com.majkeylab.sheetset` |
-| Version code | `40` |
-| Version name | `1.1.3` |
+| Version code | `41` |
+| Version name | `1.2.0` |
 | Default language | English (United States) |
 | App or game | App |
 | Category | Music & Audio |
@@ -107,11 +107,11 @@ Use the verified legal name, address, phone, and account type already stored in 
 
 ### English
 
-> SeliaLists is now CodaCue. Your scores, set lists and annotations stay in place. You can still open existing backups.
+> Choose scores across searches and arrange them before you add them to a setlist. On tablets, see the order beside your library. If you return to an old selection, CodaCue checks whether it has already been saved.
 
 ### Čeština
 
-> SeliaLists se nově jmenuje CodaCue. Noty, seznamy skladeb i poznámky zůstávají zachované. Stávající zálohy můžete dál otevírat.
+> Vybírejte skladby i při změně vyhledávání a před přidáním do seznamu je seřaďte. Na tabletu uvidíte pořadí vedle knihovny. Po návratu ke staršímu výběru CodaCue ověří, zda se už uložil.
 
 ## App content
 

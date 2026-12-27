@@ -3,8 +3,8 @@
     <string name="app_name">CodaCue</string>
     <string name="tab_pdf">PDF</string>
     <string name="tab_setlists">Setlists</string>
-    <string name="no_pdfs">No PDFs yet</string>
-    <string name="import_hint">Add a PDF, scan or photo to start.</string>
+    <string name="no_pdfs">Add your first score</string>
+    <string name="import_hint">Open a PDF or scan printed music.</string>
     <string name="scan_with_scanit_hint">Scan pages straight into your library as a PDF.</string>
     <string name="add_score">Add score</string>
     <string name="scan_document">Scan pages</string>
@@ -34,6 +34,7 @@
     <string name="cancel">Cancel</string>
     <string name="search_pdfs">Search PDFs</string>
     <string name="no_search_results">No matches</string>
+    <string name="already_in_setlist">Already in this setlist: %1$d. Added again if selected.</string>
     <string name="edit_order">Edit order</string>
     <string name="rename">Rename</string>
     <string name="delete">Delete</string>
@@ -54,6 +55,7 @@
     <string name="no_scores_in_setlist">No PDFs in this setlist</string>
     <string name="choose_pdfs">Choose PDFs from your library.</string>
     <string name="import_first">Import PDFs in the PDF tab first.</string>
+    <string name="selection_expired">This selection is too old to check whether it was saved. Close it and check the setlist before adding the scores again.</string>
     <string name="action_failed">The action could not be completed.</string>
     <string name="backup_needs_update">This backup uses a newer format. Update CodaCue and try again.</string>
     <string name="annotation_limit_reached">This change exceeds the annotation complexity limit. Existing annotations were kept.</string>

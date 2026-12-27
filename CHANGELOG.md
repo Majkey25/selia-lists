@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## [1.2.0] - 2026-12-27
+
+* Choose scores across searches and arrange them before you add them to a setlist. On tablets, see the order beside your library. If you return to an old selection, CodaCue checks whether it has already been saved.
+
 ## [1.1.3] - 2026-12-26
 
 * SeliaLists is now CodaCue. Existing scores, set lists, annotations and backup files still work. You can scan directly from ScanGlint.

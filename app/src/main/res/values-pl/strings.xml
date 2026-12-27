@@ -4,8 +4,8 @@
     <string name="app_name">CodaCue</string>
     <string name="tab_pdf">PDF</string>
     <string name="tab_setlists">Setlisty</string>
-    <string name="no_pdfs">Brak plików PDF</string>
-    <string name="import_hint">Dodaj PDF, skan lub zdjęcie.</string>
+    <string name="no_pdfs">Dodaj pierwsze nuty</string>
+    <string name="import_hint">Wybierz PDF lub zrób zdjęcie nut.</string>
     <string name="scan_with_scanit_hint">Zeskanuj strony do biblioteki jako PDF.</string>
     <string name="add_score">Dodaj nuty</string>
     <string name="scan_document">Skanuj strony</string>
@@ -34,6 +34,7 @@
     <string name="cancel">Anuluj</string>
     <string name="search_pdfs">Szukaj plików PDF</string>
     <string name="no_search_results">Brak wyników</string>
+    <string name="already_in_setlist">Już na liście: %1$d. Zostaną dodane ponownie.</string>
     <string name="edit_order">Edytuj kolejność</string>
     <string name="rename">Zmień nazwę</string>
     <string name="delete">Usuń</string>
@@ -54,6 +55,7 @@
     <string name="no_scores_in_setlist">Brak plików PDF w tej setliście</string>
     <string name="choose_pdfs">Wybierz pliki PDF z biblioteki.</string>
     <string name="import_first">Najpierw zaimportuj pliki na karcie PDF.</string>
+    <string name="selection_expired">Nie można już sprawdzić, czy ten starszy wybór został zapisany. Sprawdź setlistę przed ponownym dodaniem utworów.</string>
     <string name="action_failed">Nie udało się ukończyć działania.</string>
     <string name="backup_needs_update">Ta kopia zapasowa używa nowszego formatu. Zaktualizuj CodaCue i spróbuj ponownie.</string>
     <string name="annotation_limit_reached">Ta zmiana przekracza limit złożoności adnotacji. Dotychczasowe adnotacje zostały zachowane.</string>

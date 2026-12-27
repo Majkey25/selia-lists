@@ -96,11 +96,32 @@ data class Setlist(
     }
 }
 
+private const val RECEIPT_LIMIT = 32
+
+/** The last receipt seen when the dialog opened establishes how far back we can check a retry. */
+data class SelectionRequest(val id: String, val previousReceipt: String?) {
+    fun requireHistory(receipts: List<String>) {
+        require(canVerify(previousReceipt, receipts)) { "Selection is older than the saved receipt history" }
+    }
+
+    companion object {
+        fun canVerify(previousReceipt: String?, receipts: List<String>): Boolean =
+            if (previousReceipt == null) receipts.size < RECEIPT_LIMIT else previousReceipt in receipts
+    }
+}
+
 data class LibraryCatalog(
     val scores: List<Score> = emptyList(),
     val setlists: List<Setlist> = emptyList(),
+    // Persist these with the scores. Another window may save between a write and its retry.
+    val selectionReceipts: List<String> = emptyList(),
 ) {
+    fun recordSelection(id: String?): LibraryCatalog =
+        if (id == null || id in selectionReceipts) this else copy(selectionReceipts = (selectionReceipts + id).takeLast(RECEIPT_LIMIT))
+
     init {
+        require(selectionReceipts.size <= RECEIPT_LIMIT)
+        require(selectionReceipts.all { it.length <= 64 && it.matches(ID_PATTERN) })
         require(setlists.sumOf { it.scoreIds.size.toLong() } <= MAX_CATALOG_SETLIST_ENTRIES) {
             "Library has too many setlist entries"
         }
@@ -281,6 +302,7 @@ object CatalogJson {
 
     fun encode(catalog: LibraryCatalog): String = JSONObject()
         .put("version", VERSION)
+        .put("selectionReceipts", JSONArray(catalog.selectionReceipts))
         .put(
             "scores",
             JSONArray().apply {
@@ -364,7 +386,16 @@ object CatalogJson {
         require(setlists.all { setlist -> setlist.scoreIds.all(scoreIds::contains) }) {
             "Setlist references a missing score"
         }
-        return LibraryCatalog(scores, setlists)
+        val receipts = when {
+            !root.isNull("selectionReceipts") -> {
+                val ids = root.getJSONArray("selectionReceipts")
+                require(ids.length() <= RECEIPT_LIMIT)
+                List(ids.length(), ids::getString)
+            }
+            !root.isNull("lastSelectionId") -> listOf(root.getString("lastSelectionId"))
+            else -> emptyList()
+        }
+        return LibraryCatalog(scores, setlists, receipts)
     }
 
     private fun JSONObject.toScore(version: Int): Score {

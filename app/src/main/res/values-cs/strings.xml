@@ -4,8 +4,8 @@
     <string name="app_name">CodaCue</string>
     <string name="tab_pdf">PDF</string>
     <string name="tab_setlists">Setlisty</string>
-    <string name="no_pdfs">Zatím žádná PDF</string>
-    <string name="import_hint">Přidejte PDF, sken nebo fotku.</string>
+    <string name="no_pdfs">Přidejte první noty</string>
+    <string name="import_hint">Vyberte PDF nebo vyfoťte tištěné noty.</string>
     <string name="scan_with_scanit_hint">Naskenujte stránky rovnou do knihovny jako PDF.</string>
     <string name="add_score">Přidat noty</string>
     <string name="scan_document">Skenovat stránky</string>
@@ -34,6 +34,7 @@
     <string name="cancel">Zrušit</string>
     <string name="search_pdfs">Hledat v PDF</string>
     <string name="no_search_results">Žádná shoda</string>
+    <string name="already_in_setlist">Už v seznamu: %1$d. Přidají se znovu.</string>
     <string name="edit_order">Upravit pořadí</string>
     <string name="rename">Přejmenovat</string>
     <string name="delete">Smazat</string>
@@ -54,6 +55,7 @@
     <string name="no_scores_in_setlist">V tomto setlistu nejsou žádná PDF</string>
     <string name="choose_pdfs">Vyberte PDF z knihovny.</string>
     <string name="import_first">Nejprve importujte PDF na záložce PDF.</string>
+    <string name="selection_expired">U tohoto staršího výběru už nelze ověřit, zda se uložil. Před dalším přidáním skladeb zkontrolujte setlist.</string>
     <string name="action_failed">Akci se nepodařilo dokončit.</string>
     <string name="backup_needs_update">Tato záloha používá novější formát. Aktualizujte CodaCue a zkuste to znovu.</string>
     <string name="annotation_limit_reached">Tato změna překračuje limit složitosti anotací. Dosavadní anotace zůstaly zachovány.</string>

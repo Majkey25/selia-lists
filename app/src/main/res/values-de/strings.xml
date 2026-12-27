@@ -4,8 +4,8 @@
     <string name="app_name">CodaCue</string>
     <string name="tab_pdf">PDF</string>
     <string name="tab_setlists">Setlists</string>
-    <string name="no_pdfs">Noch keine PDFs</string>
-    <string name="import_hint">Füge ein PDF, einen Scan oder ein Foto hinzu.</string>
+    <string name="no_pdfs">Erste Noten hinzufügen</string>
+    <string name="import_hint">Wähle ein PDF aus oder fotografiere gedruckte Noten.</string>
     <string name="scan_with_scanit_hint">Seiten direkt als PDF in die Bibliothek scannen.</string>
     <string name="add_score">Noten hinzufügen</string>
     <string name="scan_document">Seiten scannen</string>
@@ -34,6 +34,7 @@
     <string name="cancel">Abbrechen</string>
     <string name="search_pdfs">PDFs suchen</string>
     <string name="no_search_results">Keine Treffer</string>
+    <string name="already_in_setlist">Bereits in der Setliste: %1$d. Werden erneut hinzugefügt.</string>
     <string name="edit_order">Reihenfolge ändern</string>
     <string name="rename">Umbenennen</string>
     <string name="delete">Löschen</string>
@@ -54,6 +55,7 @@
     <string name="no_scores_in_setlist">Keine PDFs in dieser Setlist</string>
     <string name="choose_pdfs">Wähle PDFs aus deiner Bibliothek.</string>
     <string name="import_first">Importiere zuerst PDFs im PDF-Tab.</string>
+    <string name="selection_expired">Bei dieser älteren Auswahl lässt sich nicht mehr prüfen, ob sie gespeichert wurde. Prüfe die Setliste, bevor du die Stücke erneut hinzufügst.</string>
     <string name="action_failed">Die Aktion konnte nicht abgeschlossen werden.</string>
     <string name="backup_needs_update">Diese Sicherung verwendet ein neueres Format. Aktualisieren Sie CodaCue und versuchen Sie es erneut.</string>
     <string name="annotation_limit_reached">Diese Änderung überschreitet die Grenze für die Komplexität der Anmerkungen. Vorhandene Anmerkungen bleiben erhalten.</string>

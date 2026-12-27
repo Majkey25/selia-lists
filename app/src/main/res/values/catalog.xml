@@ -4,4 +4,20 @@
     <string name="open_bookmarks">Bookmarks for %1$s</string>
     <string name="score_search_hint">Try a title, label or bookmark.</string>
     <string name="setlist_search_hint">Try a name or label.</string>
+    <string name="score_library">Scores</string>
+    <string name="my_setlists">My setlists</string>
+    <string name="resume_score">Continue · %1$s</string>
+    <string name="add_to_setlist">Add to setlist</string>
+    <string name="add_to_setlist_count">Add to setlist (%1$d)</string>
+    <string name="cancel_selection">Cancel selection</string>
+    <string name="added_to_setlist">Added to %1$s</string>
+    <string name="open_setlist">Open</string>
+    <string name="preview_score">Preview %1$s</string>
+    <string name="open_score_page">Open %1$s on page %2$d</string>
+    <string name="score_order">Setlist order</string>
+    <string name="select_in_order">Select scores to arrange them here.</string>
+    <string name="move_score_hint">Tap a number to move a score.</string>
+    <string name="move_score">Move %1$s</string>
+    <string name="score_position">Position (1–%1$d)</string>
+    <string name="move_score_action">Move</string>
 </resources>

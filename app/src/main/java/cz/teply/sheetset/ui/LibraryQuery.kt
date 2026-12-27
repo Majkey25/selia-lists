@@ -32,6 +32,11 @@ internal fun sortScores(
     direction: SortDirection,
 ): List<Score> = scores.sortedWith(sort.comparator(direction))
 
+internal fun Setlist.matchesQuery(query: String): Boolean {
+    val needle = query.trim()
+    return name.contains(needle, ignoreCase = true) || labels.any { it.contains(needle, ignoreCase = true) }
+}
+
 internal fun Score.matchesTitleOrLabel(needle: String): Boolean =
     title.contains(needle, ignoreCase = true) || labels.any { it.contains(needle, ignoreCase = true) }
 

@@ -8,6 +8,34 @@ import org.json.JSONArray
 
 class CatalogJsonTest {
     @Test
+    fun `selection receipts support old catalogs and retain a bounded history`() {
+        val old = JSONObject(CatalogJson.encode(LibraryCatalog()))
+        old.remove("selectionReceipts")
+        assertEquals(emptyList<String>(), CatalogJson.decode(old.toString()).selectionReceipts)
+        old.put("lastSelectionId", "old")
+        var saved = CatalogJson.decode(old.toString())
+        assertEquals(listOf("old"), saved.selectionReceipts)
+        repeat(40) { saved = saved.recordSelection("request-$it") }
+        val restored = CatalogJson.decode(CatalogJson.encode(saved))
+        assertEquals((8..39).map { "request-$it" }, restored.selectionReceipts)
+    }
+
+    @Test
+    fun `a retry stays verifiable only while the original receipt window survives`() {
+        val first = SelectionRequest("first", null)
+        val older = SelectionRequest("second", "initial")
+        var saved = LibraryCatalog().recordSelection("initial")
+        repeat(30) { saved = saved.recordSelection("other-$it") }
+        first.requireHistory(saved.selectionReceipts)
+        saved = saved.recordSelection("next")
+        older.requireHistory(saved.selectionReceipts)
+        assertThrows(IllegalArgumentException::class.java) { first.requireHistory(saved.selectionReceipts) }
+        val reopened = CatalogJson.decode(CatalogJson.encode(saved.recordSelection("latest")))
+        assertThrows(IllegalArgumentException::class.java) { older.requireHistory(reopened.selectionReceipts) }
+        SelectionRequest("new", "latest").requireHistory(reopened.selectionReceipts)
+    }
+
+    @Test
     fun `oversized setlist JSON is rejected without dropping duplicate occurrences`() {
         val score = Score("s", "Song", "s.pdf", 1, 0L)
         val catalog = LibraryCatalog(

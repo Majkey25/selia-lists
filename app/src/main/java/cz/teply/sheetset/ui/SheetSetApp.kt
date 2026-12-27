@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -31,6 +32,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -61,10 +65,14 @@ import cz.teply.sheetset.R
 import cz.teply.sheetset.data.BACKUP_FILE_BASENAME
 import cz.teply.sheetset.data.MAX_TITLE_LENGTH
 import cz.teply.sheetset.data.Score
+import cz.teply.sheetset.data.SelectionRequest
 import cz.teply.sheetset.data.Setlist
 import cz.teply.sheetset.pdf.DocumentAnnotations
 import cz.teply.sheetset.settings.AppSettings
 import cz.teply.sheetset.settings.ReaderLayout
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 
 data class SheetSetActions(
@@ -72,7 +80,11 @@ data class SheetSetActions(
     val importPhotos: (List<Uri>, java.io.File?) -> Unit = { _, _ -> },
     val importScan: (Uri) -> Unit = {},
     val createSetlist: (String) -> Unit = {},
+    val createSetlistWithScores: (String, List<String>, SelectionRequest) -> Unit = { _, _, _ -> },
+    val appendSelection: (String, List<String>, SelectionRequest) -> Unit = { _, _, _ -> },
+    val setlistSaves: Flow<Setlist> = emptyFlow(),
     val openScore: (Score, List<String>) -> Unit = { _, _ -> },
+    val scorePreview: suspend (Score, Int, Boolean) -> android.graphics.Bitmap? = { _, _, _ -> null },
     val openScoreAt: (Score, Int, List<String>) -> Unit = { _, _, _ -> },
     val openSetlistScore: (String, Int) -> Unit = { _, _ -> },
     val closeReader: () -> Unit = {},
@@ -91,7 +103,6 @@ data class SheetSetActions(
     val deleteSetlist: (String) -> Unit = {},
     val updateScoreLabels: (String, List<String>) -> Unit = { _, _ -> },
     val updateSetlistLabels: (String, List<String>) -> Unit = { _, _ -> },
-    val addScores: (String, List<String>) -> Unit = { _, _ -> },
     val removeScore: (Setlist, Int) -> Unit = { _, _ -> },
     val reorderScores: (Setlist, List<String>) -> Unit = { _, _ -> },
     val updateSettings: (AppSettings) -> Unit = {},
@@ -114,24 +125,22 @@ fun SheetSetApp(
     }
 
     Box(Modifier.fillMaxSize().imePadding()) {
-        SheetSetContent(state, actions, windowLayout)
-        SnackbarHost(
-            hostState = snackbarHost,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
-        )
+        SheetSetContent(state, actions, windowLayout, snackbarHost)
     }
 }
 
 @Composable
-private fun SheetSetContent(
+private fun BoxScope.SheetSetContent(
     state: LibraryUiState,
     actions: SheetSetActions,
     windowLayout: WindowLayout,
+    snackbarHost: SnackbarHostState,
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var activeSetlistId by rememberSaveable { mutableStateOf<String?>(null) }
     var createSetlist by rememberSaveable { mutableStateOf(false) }
     var librarySearching by rememberSaveable { mutableStateOf(false) }
+    var librarySelecting by rememberSaveable { mutableStateOf(false) }
     var importOptions by rememberSaveable { mutableStateOf(false) }
     var pendingRestore by rememberSaveable { mutableStateOf<Uri?>(null) }
     var setlistName by rememberSaveable { mutableStateOf("") }
@@ -153,12 +162,30 @@ private fun SheetSetContent(
         ActivityResultContracts.OpenDocument(),
     ) { uri -> pendingRestore = uri }
     val activeSetlist = state.catalog.setlists.firstOrNull { it.id == activeSetlistId }
+    val resources = LocalResources.current
+    if (selectedTab == 0 && state.reader == null) {
+        LaunchedEffect(actions.setlistSaves, resources) {
+            actions.setlistSaves.collectLatest { saved ->
+                val result = snackbarHost.showSnackbar(
+                    message = resources.getString(R.string.added_to_setlist, saved.name),
+                    actionLabel = resources.getString(R.string.open_setlist),
+                    duration = SnackbarDuration.Short,
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    activeSetlistId = saved.id
+                    librarySearching = false
+                    selectedTab = 1
+                }
+            }
+        }
+    }
     val closeCreateDialog = {
         setlistName = ""
         createSetlist = false
     }
 
-    BackHandler {
+    BackHandler(enabled = drawerState.isOpen || state.reader != null || librarySearching ||
+        (selectedTab == 1 && activeSetlist != null)) {
         when {
             drawerState.isOpen -> scope.launch { drawerState.close() }
             state.reader != null -> actions.closeReader()
@@ -167,18 +194,25 @@ private fun SheetSetContent(
         }
     }
 
-    state.reader?.let { reader ->
+    val reader = state.reader
+    val fullScreenSetlist = activeSetlist?.takeIf { selectedTab == 1 && windowLayout != WindowLayout.EXPANDED }
+    if (reader != null) {
         ReaderScreen(reader, state.settings, windowLayout, actions)
-        return
-    }
-
-    if (selectedTab == 1 && activeSetlist != null && windowLayout != WindowLayout.EXPANDED) {
+    } else if (fullScreenSetlist != null) {
         SetlistDetail(
-            setlist = activeSetlist,
+            setlist = fullScreenSetlist,
             scores = state.catalog.scores,
             actions = actions,
             busy = state.loading,
+            selectionReceipts = state.catalog.selectionReceipts,
+            failedSelection = state.failedSelection,
             onBack = { activeSetlistId = null },
+        )
+    }
+    if (reader != null || fullScreenSetlist != null) {
+        SnackbarHost(
+            hostState = snackbarHost,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
         )
         return
     }
@@ -202,13 +236,25 @@ private fun SheetSetContent(
         },
     ) {
         Scaffold(
+            snackbarHost = {
+                if (windowLayout == WindowLayout.EXPANDED && selectedTab == 0) {
+                    // Keep the preview's page controls available while the confirmation is visible.
+                    Box(Modifier.fillMaxWidth()) {
+                        SnackbarHost(snackbarHost, Modifier.fillMaxWidth(0.5f))
+                    }
+                } else {
+                    SnackbarHost(snackbarHost)
+                }
+            },
             topBar = {
                 Column {
                     SheetHeader(
+                        title = if (selectedTab == 0) R.string.score_library else R.string.my_setlists,
                         actionLabel = if (selectedTab == 0) R.string.add_score else R.string.create,
                         actionDescription = if (selectedTab == 0) R.string.add_score else R.string.create,
                         actionIcon = R.drawable.ic_add_24,
                         actionEnabled = state.ready && !state.loading,
+                        actionVisible = selectedTab != 0 || !librarySelecting,
                         onMenu = { scope.launch { drawerState.open() } },
                         onAction = {
                             if (selectedTab == 0) importOptions = true
@@ -258,6 +304,27 @@ private fun SheetSetContent(
                         libraryState.SaveableStateProvider("library") {
                             LibraryScreen(
                                 scores = state.catalog.scores,
+                                expanded = windowLayout == WindowLayout.EXPANDED,
+                                preview = actions.scorePreview,
+                                setlists = state.catalog.setlists,
+                                busy = state.loading,
+                                handleSelectionBack = drawerState.currentValue == DrawerValue.Closed &&
+                                    drawerState.targetValue == DrawerValue.Closed,
+                                selectionReceipts = state.catalog.selectionReceipts,
+                                failedSelection = state.failedSelection,
+                                onAddToSetlist = actions.appendSelection,
+                                onCreateWithScores = actions.createSetlistWithScores,
+                                emptyActions = {
+                                    if (!importOptions && !state.loading) {
+                                        ImportOptions(
+                                            onFiles = { importLauncher.launch(arrayOf("application/pdf")) },
+                                            onScan = capture.scan,
+                                            onCamera = capture.camera,
+                                            onGallery = capture.gallery,
+                                            seliaScan = capture.seliaScan,
+                                        )
+                                    }
+                                },
                                 onOpen = actions.openScore,
                                 onOpenBookmark = actions.openScoreAt,
                                 onRename = actions.renameScore,
@@ -265,7 +332,10 @@ private fun SheetSetContent(
                                 onLabels = actions.updateScoreLabels,
                                 searching = librarySearching,
                                 onSearchingChange = { librarySearching = it },
-                                modifier = Modifier.widthIn(max = 720.dp).fillMaxHeight(),
+                                onSelectionChange = { librarySelecting = it },
+                                modifier = Modifier.widthIn(
+                                    max = if (windowLayout == WindowLayout.EXPANDED) 1440.dp else 720.dp,
+                                ).fillMaxHeight(),
                             )
                         }
                     }
@@ -276,6 +346,8 @@ private fun SheetSetContent(
                         onRename = actions.renameSetlist,
                         onDelete = actions.deleteSetlist,
                         onLabels = actions.updateSetlistLabels,
+                        handleSearchBack = drawerState.currentValue == DrawerValue.Closed &&
+                            drawerState.targetValue == DrawerValue.Closed,
                         modifier = Modifier.width(360.dp).fillMaxHeight(),
                     )
                     VerticalDivider(Modifier.fillMaxHeight())
@@ -285,6 +357,8 @@ private fun SheetSetContent(
                             scores = state.catalog.scores,
                             actions = actions,
                             busy = state.loading,
+                            selectionReceipts = state.catalog.selectionReceipts,
+                            failedSelection = state.failedSelection,
                             onBack = { activeSetlistId = null },
                             modifier = Modifier.weight(1f),
                             embedded = true,
@@ -305,6 +379,8 @@ private fun SheetSetContent(
                             onRename = actions.renameSetlist,
                             onDelete = actions.deleteSetlist,
                             onLabels = actions.updateSetlistLabels,
+                            handleSearchBack = drawerState.currentValue == DrawerValue.Closed &&
+                                drawerState.targetValue == DrawerValue.Closed,
                             modifier = Modifier.widthIn(max = 720.dp).fillMaxHeight(),
                         )
                     }

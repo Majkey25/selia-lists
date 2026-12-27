@@ -3,6 +3,7 @@ package cz.teply.sheetset.ui
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -33,6 +33,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.background
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -57,6 +58,7 @@ internal fun <T> CatalogToolbar(
     onSearchingChange: (Boolean) -> Unit,
     query: String,
     onQuery: (String) -> Unit,
+    onSelect: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     var focusOnOpen by remember { mutableStateOf(false) }
@@ -106,6 +108,9 @@ internal fun <T> CatalogToolbar(
                 }
             }
             val ascending = direction == SortDirection.ASCENDING
+            if (onSelect != null) {
+                TextButton(onClick = onSelect) { Text(stringResource(R.string.select)) }
+            }
             IconButton(
                 onClick = { onDirection(if (ascending) SortDirection.DESCENDING else SortDirection.ASCENDING) },
             ) {
@@ -148,7 +153,7 @@ internal fun CatalogSearchField(
 
 @Composable
 internal fun CatalogRow(
-    index: Int,
+    @DrawableRes icon: Int,
     title: String,
     detail: String,
     labels: List<String>,
@@ -159,30 +164,41 @@ internal fun CatalogRow(
     onRename: () -> Unit,
     onLabels: () -> Unit,
     onDelete: () -> Unit,
+    onSelect: (() -> Unit)? = null,
+    cover: (@Composable () -> Unit)? = null,
+    previewed: Boolean = false,
     shortcut: @Composable () -> Unit = {},
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 10.dp),
+        Modifier.fillMaxWidth().then(
+            if (previewed) Modifier.background(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.shapes.small)
+                .semantics { selected = true } else Modifier,
+        ).combinedClickable(
+            onClick = onOpen,
+            onLongClick = onSelect,
+            onLongClickLabel = if (onSelect != null) stringResource(R.string.select) else null,
+        ).padding(vertical = if (cover != null) 5.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            (index + 1).toString().padStart(2, '0'),
-            modifier = Modifier.widthIn(min = 40.dp).padding(end = 8.dp),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (cover != null) {
+            cover()
+        } else {
+            Icon(
+                painterResource(icon),
+                contentDescription = null,
+                modifier = Modifier.padding(end = 16.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (labels.isNotEmpty()) {
-                Text(
-                    labels.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                (listOf(detail) + labels).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         shortcut()
         Box {

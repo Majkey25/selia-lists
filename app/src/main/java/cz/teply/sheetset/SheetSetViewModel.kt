@@ -1,6 +1,8 @@
 package cz.teply.sheetset
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.util.LruCache
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -15,12 +17,17 @@ import cz.teply.sheetset.data.Bookmark
 import cz.teply.sheetset.data.PdfImport
 import cz.teply.sheetset.data.ReaderPositionUpdate
 import cz.teply.sheetset.data.Score
+import cz.teply.sheetset.data.SelectionRequest
 import cz.teply.sheetset.data.Setlist
 import cz.teply.sheetset.pdf.DocumentAnnotations
 import cz.teply.sheetset.pdf.PageAnnotation
 import cz.teply.sheetset.pdf.PageCrops
 import cz.teply.sheetset.pdf.PdfExporter
 import cz.teply.sheetset.pdf.PdfExportLimitException
+import cz.teply.sheetset.pdf.PdfPageRenderer
+import cz.teply.sheetset.pdf.PdfPageRequest
+import cz.teply.sheetset.pdf.PdfSource
+import cz.teply.sheetset.settings.PageFit
 import cz.teply.sheetset.settings.AppSettings
 import cz.teply.sheetset.settings.AppLanguages
 import cz.teply.sheetset.settings.SettingsStore
@@ -33,7 +40,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -65,6 +74,8 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
         LibraryUiState(loading = true, ready = false, settings = settingsStore.load()),
     )
     val state = mutableState.asStateFlow()
+    private val savedSetlists = MutableSharedFlow<Setlist>(extraBufferCapacity = 1)
+    val setlistSaves = savedSetlists.asSharedFlow()
 
     init {
         launchAction { }
@@ -123,6 +134,16 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
 
     fun createSetlist(name: String) = launchAction { repository.createSetlist(name) }
 
+    fun createSetlistWithScores(name: String, scoreIds: List<String>, request: SelectionRequest) =
+        launchAction(selectionId = request.id) {
+            selectionSaved(request.id, repository.createSetlist(name, scoreIds, request))
+        }
+
+    private suspend fun selectionSaved(requestId: String, setlist: Setlist) {
+        mutableState.update { it.copy(catalog = it.catalog.recordSelection(requestId)) }
+        savedSetlists.emit(setlist)
+    }
+
     fun renameScore(scoreId: String, title: String) = launchAction {
         repository.renameScore(scoreId, title)
     }
@@ -130,6 +151,7 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
     fun deleteScore(scoreId: String) = launchAction {
         annotationSaves.discard(scoreId)
         repository.deleteScore(scoreId)
+        covers.remove(scoreId)
     }
 
     fun updateScoreLabels(scoreId: String, labels: List<String>) = launchAction {
@@ -146,9 +168,11 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
         repository.updateSetlistLabels(setlistId, labels)
     }
 
-    fun addScores(setlistId: String, scoreIds: List<String>) = launchAction {
-        repository.addScoresToSetlist(setlistId, scoreIds)
-    }
+    fun addScores(setlistId: String, scoreIds: List<String>, request: SelectionRequest? = null) =
+        launchAction(selectionId = request?.id) {
+            val saved = repository.addScoresToSetlist(setlistId, scoreIds, request)
+            if (request != null) selectionSaved(request.id, requireNotNull(saved))
+        }
 
     fun removeScore(displayed: Setlist, index: Int) = launchAction {
         repository.removeScoreFromSetlist(displayed, index)
@@ -162,6 +186,29 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
         if (restoringBackup) return
         settingsStore.save(settings)
         mutableState.update { it.copy(settings = settings) }
+    }
+
+    // Keep thumbnails out of the reader's cache and bound work during fast scrolling.
+    private val previewDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val covers = LruCache<String, Bitmap>(24)
+
+    suspend fun scorePreview(score: Score, page: Int, large: Boolean) = withContext(previewDispatcher) {
+        if (!large) covers.get(score.id)?.let { return@withContext it }
+        val width = if (large) 768 else 144
+        val height = if (large) 1024 else 200
+        try {
+            val source = PdfSource(repository.pdfFile(score))
+            PdfPageRenderer().use { renderer ->
+                val request = PdfPageRequest(source, page, width, height, PageFit.PAGE, 1f)
+                renderer.render(request, maxPixels = width * height)?.bitmap?.also {
+                    if (!large) covers.put(score.id, it)
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null // A missing page must not prevent opening the menu to repair or delete its entry.
+        }
     }
 
     fun openScore(score: Score, scoreIds: List<String> = listOf(score.id)) {
@@ -384,6 +431,7 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
                         input.use { backup -> repository.restoreBackup(backup) }
                     }
                     annotationSaves.discardAll()
+                    withContext(previewDispatcher) { covers.evictAll() }
                     pendingPositions.clear()
                     val catalog = repository.load()
                     mutableState.update {
@@ -413,13 +461,20 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
 
     private fun launchAction(
         afterRestore: Boolean = false,
+        selectionId: String? = null,
         onFinished: () -> Unit = {},
         action: suspend () -> Unit,
     ) {
-        if (restoringBackup && !afterRestore) return
+        // A tap can reach the old dialog before the restore progress indicator is drawn.
+        if (restoringBackup && !afterRestore) {
+            if (selectionId != null) mutableState.update { it.copy(failedSelection = selectionId) }
+            return
+        }
         viewModelScope.launch {
             libraryMutationMutex.withLock {
-                mutableState.update { it.copy(loading = true, error = null) }
+                mutableState.update {
+                    it.copy(loading = true, error = null, failedSelection = it.failedSelection.takeUnless { id -> id == selectionId })
+                }
                 try {
                     val failed = try {
                         action()
@@ -447,13 +502,19 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
                             loading = restoringBackup,
                             ready = true,
                             error = if (failed) R.string.action_failed else null,
+                            failedSelection = if (failed && selectionId != null) selectionId else it.failedSelection,
                         )
                     }
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
                     mutableState.update {
-                        it.copy(loading = restoringBackup, ready = true, error = R.string.action_failed)
+                        it.copy(
+                            loading = restoringBackup,
+                            ready = true,
+                            error = R.string.action_failed,
+                            failedSelection = selectionId ?: it.failedSelection,
+                        )
                     }
                 }
             }

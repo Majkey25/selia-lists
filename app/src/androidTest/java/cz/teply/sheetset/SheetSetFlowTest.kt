@@ -86,6 +86,8 @@ class SheetSetFlowTest {
     @get:Rule
     val composeRule = createComposeRule()
 
+    private val labels = InstrumentationRegistry.getInstrumentation().targetContext.resources
+
     @Test
     fun shellShowsOnlyPdfAndSetlistTabs() {
         composeRule.setContent {
@@ -323,7 +325,7 @@ class SheetSetFlowTest {
         composeRule.onNodeWithText("Save").performClick()
 
         composeRule.runOnIdle { assertEquals(listOf("Band", "Encore"), state.catalog.scores.single().labels) }
-        composeRule.onNodeWithText("Band · Encore").assertIsDisplayed()
+        composeRule.onNodeWithText("Band · Encore", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -389,11 +391,11 @@ class SheetSetFlowTest {
                 SheetSetApp(
                     state,
                     SheetSetActions(
-                        addScores = { setlistId, scoreIds ->
+                        appendSelection = { setlistId, scoreIds, request ->
                             state = state.copy(
                                 catalog = scoreIds.fold(state.catalog) { catalog, scoreId ->
                                     catalog.addScoreToSetlist(setlistId, scoreId)
-                                },
+                                }.recordSelection(request.id),
                             )
                         },
                     ),
@@ -402,14 +404,15 @@ class SheetSetFlowTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Setlists").performClick()
+        composeRule.onNodeWithText(labels.getString(R.string.tab_setlists)).performClick()
         composeRule.onNodeWithText("Show").performClick()
-        composeRule.onNodeWithText("Add PDFs").performClick()
+        composeRule.onNodeWithText(labels.getString(R.string.add_pdfs)).performClick()
         composeRule.onNodeWithText("Song").performClick()
-        composeRule.onNodeWithText("Add").performClick()
-        composeRule.onNodeWithText("Add PDFs").performClick()
+        composeRule.onNodeWithText(labels.getString(R.string.add)).performClick()
+        composeRule.onNodeWithText(labels.getString(R.string.add_pdfs)).performClick()
         composeRule.onAllNodesWithText("Song")[1].performClick()
-        composeRule.onNodeWithText("Add").performClick()
+        composeRule.onNodeWithText(labels.getString(R.string.already_in_setlist, 1), substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText(labels.getString(R.string.add)).performClick()
 
         composeRule.onAllNodesWithText("Song").assertCountEquals(2)
     }
@@ -430,24 +433,24 @@ class SheetSetFlowTest {
                 )
             }
         }
-        composeRule.onNodeWithText("Edit order").performClick()
-        val moveDown = composeRule.onAllNodesWithContentDescription("Reorder", useUnmergedTree = true)[0]
+        composeRule.onNodeWithText(labels.getString(R.string.edit_order)).performClick()
+        val moveDown = composeRule.onAllNodesWithContentDescription(labels.getString(R.string.reorder), useUnmergedTree = true)[0]
             .fetchSemanticsNode().config[SemanticsActions.CustomActions].single()
 
         composeRule.runOnIdle { assertTrue(moveDown.action()) }
 
-        composeRule.onNodeWithText("Add PDFs").assertIsEnabled()
-        composeRule.onNodeWithText("Done").assertIsEnabled()
-        composeRule.onAllNodesWithContentDescription("Reorder", useUnmergedTree = true)[0].performTouchInput {
+        composeRule.onNodeWithText(labels.getString(R.string.add_pdfs)).assertIsEnabled()
+        composeRule.onNodeWithText(labels.getString(R.string.done)).assertIsEnabled()
+        composeRule.onAllNodesWithContentDescription(labels.getString(R.string.reorder), useUnmergedTree = true)[0].performTouchInput {
             down(center)
             moveTo(center.copy(y = center.y + height * 1.5f))
             up()
         }
 
         composeRule.runOnIdle { assertEquals(0, reorderCount) }
-        composeRule.onNodeWithText("Add PDFs").assertIsEnabled()
-        composeRule.onNodeWithText("Done").assertIsEnabled().performClick()
-        composeRule.onNodeWithText("Edit order").assertIsDisplayed()
+        composeRule.onNodeWithText(labels.getString(R.string.add_pdfs)).assertIsEnabled()
+        composeRule.onNodeWithText(labels.getString(R.string.done)).assertIsEnabled().performClick()
+        composeRule.onNodeWithText(labels.getString(R.string.edit_order)).assertIsDisplayed()
     }
 
     @Test
@@ -476,13 +479,13 @@ class SheetSetFlowTest {
                 )
             }
         }
-        composeRule.onNodeWithText("Edit order").performClick()
+        composeRule.onNodeWithText(labels.getString(R.string.edit_order)).performClick()
         // Start the handler before its row index changes.
-        composeRule.onAllNodesWithContentDescription("Reorder", useUnmergedTree = true)[1]
+        composeRule.onAllNodesWithContentDescription(labels.getString(R.string.reorder), useUnmergedTree = true)[1]
             .performTouchInput { click(center) }
-        composeRule.onAllNodesWithContentDescription("Remove")[0].performClick()
+        composeRule.onAllNodesWithContentDescription(labels.getString(R.string.remove))[0].performClick()
 
-        composeRule.onAllNodesWithContentDescription("Reorder", useUnmergedTree = true)[0].performTouchInput {
+        composeRule.onAllNodesWithContentDescription(labels.getString(R.string.reorder), useUnmergedTree = true)[0].performTouchInput {
             down(center)
             moveTo(center.copy(y = center.y + height * 1.5f))
             up()
@@ -492,7 +495,7 @@ class SheetSetFlowTest {
             assertEquals(listOf(third.id, second.id), catalog.setlists.single().scoreIds)
         }
         composeRule.onAllNodesWithText("First song").assertCountEquals(0)
-        composeRule.onAllNodesWithContentDescription("Reorder", useUnmergedTree = true)[0].performTouchInput {
+        composeRule.onAllNodesWithContentDescription(labels.getString(R.string.reorder), useUnmergedTree = true)[0].performTouchInput {
             down(center)
             moveTo(center.copy(y = center.y + height * 1.5f))
             up()
@@ -502,14 +505,14 @@ class SheetSetFlowTest {
             assertEquals(listOf(second.id, third.id), catalog.setlists.single().scoreIds)
             busy = true
         }
-        composeRule.onNodeWithText("Done").assertIsEnabled().performClick()
-        composeRule.onAllNodesWithContentDescription("Reorder").assertCountEquals(0)
-        composeRule.onNodeWithText("Edit order").assertIsNotEnabled()
+        composeRule.onNodeWithText(labels.getString(R.string.done)).assertIsEnabled().performClick()
+        composeRule.onAllNodesWithContentDescription(labels.getString(R.string.reorder)).assertCountEquals(0)
+        composeRule.onNodeWithText(labels.getString(R.string.edit_order)).assertIsNotEnabled()
         composeRule.runOnIdle {
             busy = false
             assertEquals(listOf(second.id, third.id), catalog.setlists.single().scoreIds)
         }
-        composeRule.onNodeWithText("Edit order").assertIsEnabled()
+        composeRule.onNodeWithText(labels.getString(R.string.edit_order)).assertIsEnabled()
     }
 
     @Test
@@ -528,18 +531,18 @@ class SheetSetFlowTest {
                 )
             }
         }
-        composeRule.onNodeWithText("Edit order").performClick()
-        val handles = composeRule.onAllNodesWithContentDescription("Reorder", useUnmergedTree = true)
+        composeRule.onNodeWithText(labels.getString(R.string.edit_order)).performClick()
+        val handles = composeRule.onAllNodesWithContentDescription(labels.getString(R.string.reorder), useUnmergedTree = true)
         handles[0].performTouchInput {
             down(center)
             moveTo(center.copy(y = center.y + height * 1.5f))
         }
-        composeRule.onAllNodesWithContentDescription("Remove")[0].assertIsNotEnabled()
+        composeRule.onAllNodesWithContentDescription(labels.getString(R.string.remove))[0].assertIsNotEnabled()
         composeRule.runOnIdle { setlist = setlist.copy(scoreIds = setlist.scoreIds.reversed()) }
         handles[0].performTouchInput { up() }
 
         composeRule.runOnIdle { assertEquals(0, writes) }
-        composeRule.onAllNodesWithContentDescription("Remove")[0].assertIsEnabled()
+        composeRule.onAllNodesWithContentDescription(labels.getString(R.string.remove))[0].assertIsEnabled()
         assertTrue(
             composeRule.onNodeWithText("Song 3").fetchSemanticsNode().boundsInRoot.top <
                 composeRule.onNodeWithText("Song 1").fetchSemanticsNode().boundsInRoot.top,
@@ -572,21 +575,21 @@ class SheetSetFlowTest {
                 )
             }
         }
-        composeRule.onNodeWithText("Edit order").performClick()
-        composeRule.onAllNodesWithContentDescription("Reorder", useUnmergedTree = true)[0].performTouchInput {
+        composeRule.onNodeWithText(labels.getString(R.string.edit_order)).performClick()
+        composeRule.onAllNodesWithContentDescription(labels.getString(R.string.reorder), useUnmergedTree = true)[0].performTouchInput {
             down(center)
             moveTo(center.copy(y = center.y + height * 1.5f))
             up()
         }
 
         composeRule.runOnIdle { assertEquals(1, attempts) }
-        composeRule.onNodeWithText("Add PDFs").assertIsEnabled()
-        composeRule.onNodeWithText("Done").assertIsEnabled()
+        composeRule.onNodeWithText(labels.getString(R.string.add_pdfs)).assertIsEnabled()
+        composeRule.onNodeWithText(labels.getString(R.string.done)).assertIsEnabled()
         assertTrue(
             composeRule.onNodeWithText(first.title).fetchSemanticsNode().boundsInRoot.top <
                 composeRule.onNodeWithText(second.title).fetchSemanticsNode().boundsInRoot.top,
         )
-        composeRule.onAllNodesWithContentDescription("Reorder", useUnmergedTree = true)[0].performTouchInput {
+        composeRule.onAllNodesWithContentDescription(labels.getString(R.string.reorder), useUnmergedTree = true)[0].performTouchInput {
             down(center)
             moveTo(center.copy(y = center.y + height * 1.5f))
             up()
@@ -596,7 +599,7 @@ class SheetSetFlowTest {
             assertEquals(2, attempts)
             assertEquals(listOf(second.id, first.id), catalog.setlists.single().scoreIds)
         }
-        composeRule.onNodeWithText("Done").assertIsEnabled()
+        composeRule.onNodeWithText(labels.getString(R.string.done)).assertIsEnabled()
     }
 
     @Test
@@ -617,12 +620,12 @@ class SheetSetFlowTest {
                 )
             }
         }
-        composeRule.onNodeWithText("Edit order").performClick()
+        composeRule.onNodeWithText(labels.getString(R.string.edit_order)).performClick()
         val first = composeRule.onNodeWithText(scores[0].title).fetchSemanticsNode().boundsInRoot
         val second = composeRule.onNodeWithText(scores[1].title).fetchSemanticsNode().boundsInRoot
         val distance = (second.center.y - first.center.y) * 1.5f - 1f
 
-        composeRule.onAllNodesWithContentDescription("Reorder", useUnmergedTree = true)[0].performTouchInput {
+        composeRule.onAllNodesWithContentDescription(labels.getString(R.string.reorder), useUnmergedTree = true)[0].performTouchInput {
             down(center)
             moveTo(center.copy(y = center.y + touchSlop + distance))
             up()
@@ -643,13 +646,13 @@ class SheetSetFlowTest {
                 SetlistDetail(
                     setlist = Setlist("set-1", "Show"),
                     scores = scores,
-                    actions = SheetSetActions(addScores = { _, ids -> added = ids }),
+                    actions = SheetSetActions(appendSelection = { _, ids, _ -> added = ids }),
                     busy = false,
                     onBack = {},
                 )
             }
         }
-        composeRule.onNodeWithText("Add PDFs").performClick()
+        composeRule.onNodeWithText(labels.getString(R.string.add_pdfs)).performClick()
         composeRule.onNodeWithText("First song").performClick()
         composeRule.onNodeWithText("Second song").performClick()
 
@@ -659,10 +662,10 @@ class SheetSetFlowTest {
             SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On),
             useUnmergedTree = true,
         ).assertCountEquals(2)
-        composeRule.onNodeWithText("Add").assertIsEnabled()
+        composeRule.onNodeWithText(labels.getString(R.string.add)).assertIsEnabled()
         composeRule.runOnIdle { scores = listOf(first) }
         composeRule.onAllNodesWithText("Second song").assertCountEquals(0)
-        composeRule.onNodeWithText("Add").assertIsEnabled().performClick()
+        composeRule.onNodeWithText(labels.getString(R.string.add)).assertIsEnabled().performClick()
         composeRule.runOnIdle { assertEquals(listOf(first.id), added) }
     }
 
@@ -675,13 +678,13 @@ class SheetSetFlowTest {
                 SetlistDetail(
                     setlist = Setlist("set-1", "Show"),
                     scores = listOf(score),
-                    actions = SheetSetActions(addScores = { _, ids -> added = ids }),
+                    actions = SheetSetActions(appendSelection = { _, ids, _ -> added = ids }),
                     busy = false,
                     onBack = {},
                 )
             }
         }
-        composeRule.onNodeWithText("Add PDFs").performClick()
+        composeRule.onNodeWithText(labels.getString(R.string.add_pdfs)).performClick()
         val checkbox = composeRule.onNode(
             hasText(score.title) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox),
         )
@@ -691,7 +694,7 @@ class SheetSetFlowTest {
             SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox),
         ).assertCountEquals(1)
         checkbox.performClick().assertIsOff().performClick()
-        composeRule.onNodeWithText("Add").performClick()
+        composeRule.onNodeWithText(labels.getString(R.string.add)).performClick()
 
         composeRule.runOnIdle { assertEquals(listOf(score.id), added) }
     }
@@ -715,25 +718,25 @@ class SheetSetFlowTest {
             }
         }
 
-        composeRule.onNodeWithText("Setlists").performClick()
+        composeRule.onNodeWithText(labels.getString(R.string.tab_setlists)).performClick()
         composeRule.onNodeWithText("Show").performClick()
-        composeRule.onAllNodesWithContentDescription("Remove").assertCountEquals(0)
-        composeRule.onNodeWithText("Edit order").performClick()
-        composeRule.onAllNodesWithContentDescription("Reorder").assertCountEquals(2)
-        composeRule.onAllNodesWithContentDescription("Move up").assertCountEquals(0)
-        composeRule.onAllNodesWithContentDescription("Move down").assertCountEquals(0)
-        composeRule.onAllNodesWithContentDescription("Remove").assertCountEquals(2)
+        composeRule.onAllNodesWithContentDescription(labels.getString(R.string.remove)).assertCountEquals(0)
+        composeRule.onNodeWithText(labels.getString(R.string.edit_order)).performClick()
+        composeRule.onAllNodesWithContentDescription(labels.getString(R.string.reorder)).assertCountEquals(2)
+        composeRule.onAllNodesWithContentDescription(labels.getString(R.string.move_up)).assertCountEquals(0)
+        composeRule.onAllNodesWithContentDescription(labels.getString(R.string.move_down)).assertCountEquals(0)
+        composeRule.onAllNodesWithContentDescription(labels.getString(R.string.remove)).assertCountEquals(2)
 
-        composeRule.onNodeWithText("Add PDFs").performClick()
-        composeRule.onNodeWithText("Cancel").assertIsDisplayed()
+        composeRule.onNodeWithText(labels.getString(R.string.add_pdfs)).performClick()
+        composeRule.onNodeWithText(labels.getString(R.string.cancel)).assertIsDisplayed()
         Espresso.pressBack()
-        composeRule.onNodeWithText("Done").assertIsDisplayed()
+        composeRule.onNodeWithText(labels.getString(R.string.done)).assertIsDisplayed()
         Espresso.pressBack()
-        composeRule.onAllNodesWithContentDescription("Remove").assertCountEquals(0)
+        composeRule.onAllNodesWithContentDescription(labels.getString(R.string.remove)).assertCountEquals(0)
 
-        composeRule.onNodeWithText("Edit order").performClick()
-        composeRule.onNodeWithContentDescription("Back").performClick()
-        composeRule.onNodeWithText("Edit order").assertIsDisplayed()
+        composeRule.onNodeWithText(labels.getString(R.string.edit_order)).performClick()
+        composeRule.onNodeWithContentDescription(labels.getString(R.string.back)).performClick()
+        composeRule.onNodeWithText(labels.getString(R.string.edit_order)).assertIsDisplayed()
         composeRule.onNodeWithText(first.title).assertIsDisplayed()
     }
 
