@@ -323,7 +323,7 @@ class SheetSetFlowTest {
         composeRule.onNodeWithText("Save").performClick()
 
         composeRule.runOnIdle { assertEquals(listOf("Band", "Encore"), state.catalog.scores.single().labels) }
-        composeRule.onNodeWithText("Band · Encore").assertIsDisplayed()
+        composeRule.onNodeWithText("Band · Encore", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -389,8 +389,9 @@ class SheetSetFlowTest {
                 SheetSetApp(
                     state,
                     SheetSetActions(
-                        addScores = { setlistId, scoreIds ->
+                        appendSelection = { setlistId, scoreIds, request ->
                             state = state.copy(
+                                savedSelectionId = request,
                                 catalog = scoreIds.fold(state.catalog) { catalog, scoreId ->
                                     catalog.addScoreToSetlist(setlistId, scoreId)
                                 },
@@ -643,7 +644,7 @@ class SheetSetFlowTest {
                 SetlistDetail(
                     setlist = Setlist("set-1", "Show"),
                     scores = scores,
-                    actions = SheetSetActions(addScores = { _, ids -> added = ids }),
+                    actions = SheetSetActions(appendSelection = { _, ids, _ -> added = ids }),
                     busy = false,
                     onBack = {},
                 )
@@ -675,7 +676,7 @@ class SheetSetFlowTest {
                 SetlistDetail(
                     setlist = Setlist("set-1", "Show"),
                     scores = listOf(score),
-                    actions = SheetSetActions(addScores = { _, ids -> added = ids }),
+                    actions = SheetSetActions(appendSelection = { _, ids, _ -> added = ids }),
                     busy = false,
                     onBack = {},
                 )

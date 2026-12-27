@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -205,11 +206,14 @@ internal fun ImportOptions(
     onDismiss: () -> Unit = {},
 ) {
     ImportOption(R.string.import_pdf, R.string.files_hint, R.drawable.ic_folder_open_24, onDismiss, onFiles)
+    HorizontalDivider()
     ImportOption(
         if (seliaScan) R.string.scan_with_scanit else R.string.scan_document,
         R.string.scan_with_scanit_hint, R.drawable.ic_scan_document_24, onDismiss, onScan,
     )
+    HorizontalDivider()
     ImportOption(R.string.take_photo, R.string.camera_hint, R.drawable.ic_camera_24, onDismiss, onCamera)
+    HorizontalDivider()
     ImportOption(R.string.from_gallery, R.string.gallery_hint, R.drawable.ic_gallery_24, onDismiss, onGallery)
 }
 
@@ -221,6 +225,8 @@ private fun ImportOption(title: Int, hint: Int, @DrawableRes icon: Int, dismiss:
             launch()
         },
         headlineContent = { Text(stringResource(title)) },
+        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+        trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right_24), null) },
         supportingContent = { Text(stringResource(hint)) },
         leadingContent = {
             Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.primary)

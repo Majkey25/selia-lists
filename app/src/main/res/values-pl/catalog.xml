@@ -12,4 +12,12 @@
     <string name="cancel_selection">Anuluj wybór</string>
     <string name="added_to_setlist">Dodano do setlisty %1$s</string>
     <string name="open_setlist">Otwórz</string>
+    <string name="preview_score">Podgląd utworu %1$s</string>
+    <string name="open_score_page">Otwórz %1$s na stronie %2$d</string>
+    <string name="score_order">Kolejność utworów</string>
+    <string name="select_in_order">Wybierz utwory i ustaw ich kolejność tutaj.</string>
+    <string name="move_score_hint">Dotknij numeru, aby przenieść utwór.</string>
+    <string name="move_score">Przenieś %1$s</string>
+    <string name="score_position">Pozycja (1–%1$d)</string>
+    <string name="move_score_action">Przenieś</string>
 </resources>

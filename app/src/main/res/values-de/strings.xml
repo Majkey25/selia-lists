@@ -4,8 +4,8 @@
     <string name="app_name">CodaCue</string>
     <string name="tab_pdf">PDF</string>
     <string name="tab_setlists">Setlists</string>
-    <string name="no_pdfs">Noch keine PDFs</string>
-    <string name="import_hint">Füge ein PDF, einen Scan oder ein Foto hinzu.</string>
+    <string name="no_pdfs">Erste Noten hinzufügen</string>
+    <string name="import_hint">Wähle ein PDF aus oder fotografiere gedruckte Noten.</string>
     <string name="scan_with_scanit_hint">Seiten direkt als PDF in die Bibliothek scannen.</string>
     <string name="add_score">Noten hinzufügen</string>
     <string name="scan_document">Seiten scannen</string>

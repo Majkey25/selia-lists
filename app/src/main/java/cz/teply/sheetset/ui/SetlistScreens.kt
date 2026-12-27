@@ -78,6 +78,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import java.util.UUID
 
 private data class SetlistScoreEntry(val key: String, val scoreId: String)
 private val SetlistRowHeight = 68.dp
@@ -123,6 +124,7 @@ fun SetlistsScreen(
     onDelete: (String) -> Unit,
     onLabels: (String, List<String>) -> Unit,
     modifier: Modifier = Modifier,
+    handleSearchBack: Boolean = true,
 ) {
     var menuSetlistId by remember { mutableStateOf<String?>(null) }
     var renameSetlistId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -132,6 +134,10 @@ fun SetlistsScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(SetlistSort.CREATED) }
     var direction by rememberSaveable { mutableStateOf(SortDirection.ASCENDING) }
+    BackHandler(enabled = searching && handleSearchBack) {
+        searching = false
+        query = ""
+    }
     if (setlists.isEmpty()) {
         AppEmptyState(
             R.string.no_setlists,
@@ -227,8 +233,17 @@ fun SetlistDetail(
     modifier: Modifier = Modifier,
     embedded: Boolean = false,
     handleEditingBack: Boolean = true,
+    savedSelectionId: String? = null,
+    saveError: Boolean = false,
 ) {
     var addDialog by rememberSaveable(setlist.id) { mutableStateOf(false) }
+    var pendingAdd by rememberSaveable(setlist.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(savedSelectionId) {
+        if (savedSelectionId != null && pendingAdd == savedSelectionId) {
+            addDialog = false
+            pendingAdd = null
+        }
+    }
     var editing by rememberSaveable(setlist.id) { mutableStateOf(false) }
     val scoreById = remember(scores) { scores.associateBy(Score::id) }
     val displayedScores = remember(setlist.id, setlist.scoreIds) {
@@ -457,10 +472,13 @@ fun SetlistDetail(
     if (addDialog) {
         AddScoresDialog(
             scores = scores,
-            onDismiss = { addDialog = false },
+            busy = busy,
+            failed = saveError && pendingAdd != null,
+            onDismiss = { addDialog = false; pendingAdd = null },
             onAdd = { selected ->
-                actions.addScores(setlist.id, selected)
-                addDialog = false
+                val requestId = UUID.randomUUID().toString()
+                pendingAdd = requestId
+                actions.appendSelection(setlist.id, selected, requestId)
             },
         )
     }
@@ -609,6 +627,8 @@ private fun SetlistScoreRow(
 @Composable
 private fun AddScoresDialog(
     scores: List<Score>,
+    busy: Boolean,
+    failed: Boolean,
     onDismiss: () -> Unit,
     onAdd: (List<String>) -> Unit,
 ) {
@@ -619,29 +639,30 @@ private fun AddScoresDialog(
         if (needle.isEmpty()) scores else scores.filter { it.matchesTitleOrLabel(needle) }
     }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(stringResource(R.string.add_pdfs)) },
         text = {
             if (scores.isEmpty()) {
                 Text(stringResource(R.string.import_first))
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (failed) Text(stringResource(R.string.action_failed), color = MaterialTheme.colorScheme.error)
                     CatalogSearchField(query, { query = it }, R.string.search_pdfs, Modifier.fillMaxWidth())
                     if (matches.isEmpty()) {
                         Text(stringResource(R.string.no_search_results))
                     } else {
-                        ScoreSelectionList(matches, selected, Modifier.heightIn(max = 400.dp))
+                        ScoreSelectionList(matches, selected, Modifier.heightIn(max = 400.dp), enabled = !busy)
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(enabled = selected.isNotEmpty(), onClick = { onAdd(selected.toList()) }) {
+            TextButton(enabled = !busy && selected.isNotEmpty(), onClick = { onAdd(selected.toList()) }) {
                 Text(stringResource(R.string.add))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
     )
 }
@@ -714,6 +735,8 @@ internal fun ScoreSelectionList(
 @Composable
 internal fun SetlistDestinationDialog(
     setlists: List<Setlist>,
+    busy: Boolean,
+    failed: Boolean,
     onDismiss: () -> Unit,
     onChoose: (Setlist) -> Unit,
     onCreate: (String) -> Unit,
@@ -727,6 +750,8 @@ internal fun SetlistDestinationDialog(
             initialValue = "",
             onDismiss = { if (setlists.isEmpty()) onDismiss() else creating = false },
             onSave = onCreate,
+            busy = busy,
+            failed = failed,
         )
         return
     }
@@ -734,10 +759,11 @@ internal fun SetlistDestinationDialog(
         sortSetlists(setlists, SetlistSort.TITLE, SortDirection.ASCENDING).filter { it.matchesQuery(query) }
     }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(stringResource(R.string.add_to_setlist)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (failed) Text(stringResource(R.string.action_failed), color = MaterialTheme.colorScheme.error)
                 if (setlists.size > 5 || query.isNotEmpty()) {
                     CatalogSearchField(query, { query = it }, R.string.search_setlists, Modifier.fillMaxWidth())
                 }
@@ -745,7 +771,7 @@ internal fun SetlistDestinationDialog(
                 LazyColumn(Modifier.heightIn(max = 400.dp)) {
                     items(matches, key = Setlist::id) { setlist ->
                         Column(
-                            Modifier.fillMaxWidth().clickable(role = Role.Button) { onChoose(setlist) }
+                            Modifier.fillMaxWidth().clickable(enabled = !busy, role = Role.Button) { onChoose(setlist) }
                                 .heightIn(min = 56.dp).padding(vertical = 8.dp),
                         ) {
                             Text(setlist.name, style = MaterialTheme.typography.titleMedium)
@@ -761,7 +787,7 @@ internal fun SetlistDestinationDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { creating = true }) { Text(stringResource(R.string.new_setlist)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        confirmButton = { TextButton(enabled = !busy, onClick = { creating = true }) { Text(stringResource(R.string.new_setlist)) } },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }

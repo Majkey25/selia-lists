@@ -1,5 +1,7 @@
 package cz.teply.sheetset.ui
 
+import android.graphics.Bitmap
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +23,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,6 +46,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cz.teply.sheetset.R
@@ -58,6 +64,7 @@ private val scoreSortOptions = listOf(
     SortOption(LibrarySort.LAST_VIEWED, R.string.sort_last_viewed, R.drawable.ic_clock_24),
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     scores: List<Score>,
@@ -72,7 +79,10 @@ fun LibraryScreen(
     setlists: List<Setlist> = emptyList(),
     busy: Boolean = false,
     handleSelectionBack: Boolean = true,
+    expanded: Boolean = false,
+    preview: suspend (Score, Int, Boolean) -> Bitmap? = { _, _, _ -> null },
     savedSelectionId: String? = null,
+    saveError: Boolean = false,
     onAddToSetlist: (String, List<String>, String) -> Unit = { _, _, _ -> },
     onCreateWithScores: (String, List<String>, String) -> Unit = { _, _, _ -> },
     emptyActions: @Composable () -> Unit = {},
@@ -93,24 +103,28 @@ fun LibraryScreen(
     }
     var selecting by rememberSaveable { mutableStateOf(false) }
     var choosing by rememberSaveable { mutableStateOf(false) }
+    var reviewOrder by rememberSaveable { mutableStateOf(false) }
     var pendingSave by rememberSaveable { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val selection = rememberScoreSelection(scores)
     fun cancelSelection() {
         pendingSave = null
+        reviewOrder = false
         choosing = false
         selecting = false
         selection.clear()
     }
     fun submit(destination: String, save: (String, List<String>, String) -> Unit) {
         if (busy || !choosing || selection.isEmpty()) return
-        choosing = false
         val requestId = UUID.randomUUID().toString()
         pendingSave = requestId
         save(destination, selection.toList(), requestId)
     }
     LaunchedEffect(savedSelectionId, selection.isEmpty()) {
-        if (selection.isEmpty()) choosing = false
+        if (selection.isEmpty()) {
+            choosing = false
+            reviewOrder = false
+        }
         if (savedSelectionId != null && savedSelectionId == pendingSave) cancelSelection()
     }
     BackHandler(enabled = selecting && !searching && handleSelectionBack) { cancelSelection() }
@@ -120,123 +134,172 @@ fun LibraryScreen(
     }
 
     if (scores.isEmpty()) {
-        AppEmptyState(
-            R.string.no_pdfs,
-            R.string.import_hint,
-            modifier,
-            emptyActions,
-        )
+        FirstScore(expanded, modifier, emptyActions)
         return
     }
-    Column(modifier.fillMaxSize()) {
-        CatalogToolbar(
-            options = scoreSortOptions,
-            sort = sort,
-            direction = direction,
-            onSort = { sort = it },
-            onDirection = { direction = it },
-            searchLabel = R.string.search_pdfs,
-            searching = searching,
-            onSearchingChange = onSearchingChange,
-            query = query,
-            onQuery = { query = it },
-            onSelect = if (selecting) null else ({ selecting = true }),
+    var previewId by rememberSaveable { mutableStateOf<String?>(null) }
+    val byId = remember(scores) { scores.associateBy(Score::id) }
+    @Composable
+    fun orderPane(modifier: Modifier) {
+        SelectionOrder(
+            byId, selection, modifier, enabled = !busy,
+            move = { from, to ->
+                if (from in selection.indices && to in selection.indices) selection.add(to, selection.removeAt(from))
+            },
+            remove = { selection.remove(it) },
         )
-        if (selecting) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                IconButton(onClick = ::cancelSelection) {
-                    Icon(painterResource(R.drawable.ic_close_24), stringResource(R.string.cancel_selection))
-                }
-                Button(
-                    modifier = Modifier.weight(1f),
-                    enabled = selection.isNotEmpty() && !busy,
-                    onClick = { choosing = true },
-                ) {
-                    Text(stringResource(R.string.add_to_setlist_count, selection.size))
-                }
-            }
-        }
-        if (visibleResults.isEmpty()) {
-            AppEmptyState(R.string.no_search_results, R.string.score_search_hint)
-        } else if (selecting) {
-            val matches = remember(visibleResults) { visibleResults.map { it.score }.distinctBy(Score::id) }
-            ScoreSelectionList(
-                matches, selection, Modifier.fillMaxSize().padding(horizontal = 20.dp),
-                state = listState, enabled = !busy,
+    }
+    val previewScore = if (!expanded || selecting) null else {
+        byId[previewId]?.takeIf { it.id in visibleScoreIds }
+            ?: recent?.takeIf { it.id in visibleScoreIds }
+            ?: visibleResults.firstOrNull()?.score
+    }
+    Row(modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).fillMaxSize()) {
+            CatalogToolbar(
+                options = scoreSortOptions,
+                sort = sort,
+                direction = direction,
+                onSort = { sort = it },
+                onDirection = { direction = it },
+                searchLabel = R.string.search_pdfs,
+                searching = searching,
+                onSearchingChange = onSearchingChange,
+                query = query,
+                onQuery = { query = it },
+                onSelect = if (selecting) null else ({ selecting = true }),
             )
-        } else {
-            LazyColumn(state = listState, contentPadding = PaddingValues(horizontal = 20.dp)) {
-                if (!searching && query.isEmpty() && recent != null) {
-                    item(key = "resume") {
-                        ListItem(
-                            modifier = Modifier.clickable { onOpen(recent, visibleScoreIds) },
-                            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                            leadingContent = { Icon(painterResource(R.drawable.ic_clock_24), null) },
-                            headlineContent = {
-                                Text(stringResource(R.string.resume_score, recent.title), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            },
-                            supportingContent = { Text(stringResource(R.string.pdf_page, recent.lastPageIndex + 1, recent.pageCount)) },
-                            trailingContent = { Icon(painterResource(R.drawable.ic_arrow_forward_24), null) },
-                        )
+            if (selecting) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    IconButton(enabled = !busy, onClick = ::cancelSelection) {
+                        Icon(painterResource(R.drawable.ic_close_24), stringResource(R.string.cancel_selection))
+                    }
+                    if (!expanded) {
+                        IconButton(enabled = selection.isNotEmpty() && !busy, onClick = { reviewOrder = true }) {
+                            Icon(painterResource(R.drawable.ic_sort_24), stringResource(R.string.edit_order))
+                        }
+                    }
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        enabled = selection.isNotEmpty() && !busy,
+                        onClick = { choosing = true },
+                    ) {
+                        Text(stringResource(R.string.add_to_setlist_count, selection.size))
                     }
                 }
-                items(
-                    visibleResults,
-                    key = { it.key },
-                ) { result ->
-                    when (result) {
-                        is LibraryResult.ScoreResult -> {
-                            val score = result.score
-                            CatalogRow(
-                                icon = R.drawable.ic_music_note_24,
-                                onSelect = {
-                                    selection.add(score.id)
-                                    selecting = true
+            }
+            if (visibleResults.isEmpty()) {
+                AppEmptyState(R.string.no_search_results, R.string.score_search_hint)
+            } else if (selecting) {
+                val matches = remember(visibleResults) { visibleResults.map { it.score }.distinctBy(Score::id) }
+                ScoreSelectionList(
+                    matches, selection, Modifier.fillMaxSize().padding(horizontal = 20.dp),
+                    state = listState, enabled = !busy,
+                )
+            } else {
+                LazyColumn(state = listState, contentPadding = PaddingValues(horizontal = 20.dp)) {
+                    if (!expanded && !searching && query.isEmpty() && recent != null) {
+                        item(key = "resume") {
+                            ListItem(
+                                modifier = Modifier.clickable { onOpen(recent, visibleScoreIds) },
+                                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                                leadingContent = { Icon(painterResource(R.drawable.ic_clock_24), null) },
+                                headlineContent = {
+                                    Text(stringResource(R.string.resume_score, recent.title), maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 },
-                                title = score.title,
-                                detail = if (score.lastPageIndex > 0) {
-                                    stringResource(R.string.pdf_page, score.lastPageIndex + 1, score.pageCount)
-                                } else {
-                                    pluralStringResource(R.plurals.page_count, score.pageCount, score.pageCount)
-                                },
-                                labels = score.labels,
-                                expanded = menuScoreId == score.id,
-                                onOpen = { onOpen(score, visibleScoreIds) },
-                                onMore = { menuScoreId = score.id },
-                                onDismissMenu = { menuScoreId = null },
-                                onRename = { menuScoreId = null; renameScoreId = score.id },
-                                onLabels = { menuScoreId = null; labelScoreId = score.id },
-                                onDelete = { menuScoreId = null; deleteScore = score },
-                            ) {
-                                if (score.bookmarks.isNotEmpty()) {
-                                    IconButton(onClick = { bookmarkScoreId = score.id }) {
-                                        Icon(
-                                            painterResource(R.drawable.ic_bookmark_24),
-                                            contentDescription = stringResource(R.string.open_bookmarks, score.title),
+                                supportingContent = { Text(stringResource(R.string.pdf_page, recent.lastPageIndex + 1, recent.pageCount)) },
+                                trailingContent = { Icon(painterResource(R.drawable.ic_arrow_forward_24), null) },
+                            )
+                        }
+                    }
+                    items(
+                        visibleResults,
+                        key = { it.key },
+                    ) { result ->
+                        when (result) {
+                            is LibraryResult.ScoreResult -> {
+                                val score = result.score
+                                CatalogRow(
+                                    icon = R.drawable.ic_music_note_24,
+                                    cover = {
+                                        ScoreCover(
+                                            score, preview,
+                                            onPreview = if (expanded) ({ previewId = score.id }) else null,
                                         )
+                                    },
+                                    previewed = score.id == previewScore?.id,
+                                    onSelect = {
+                                        selection.add(score.id)
+                                        selecting = true
+                                    },
+                                    title = score.title,
+                                    detail = if (score.lastPageIndex > 0) {
+                                        stringResource(R.string.pdf_page, score.lastPageIndex + 1, score.pageCount)
+                                    } else {
+                                        pluralStringResource(R.plurals.page_count, score.pageCount, score.pageCount)
+                                    },
+                                    labels = score.labels,
+                                    expanded = menuScoreId == score.id,
+                                    onOpen = { onOpen(score, visibleScoreIds) },
+                                    onMore = { menuScoreId = score.id },
+                                    onDismissMenu = { menuScoreId = null },
+                                    onRename = { menuScoreId = null; renameScoreId = score.id },
+                                    onLabels = { menuScoreId = null; labelScoreId = score.id },
+                                    onDelete = { menuScoreId = null; deleteScore = score },
+                                ) {
+                                    if (score.bookmarks.isNotEmpty()) {
+                                        IconButton(onClick = { bookmarkScoreId = score.id }) {
+                                            Icon(
+                                                painterResource(R.drawable.ic_bookmark_24),
+                                                contentDescription = stringResource(R.string.open_bookmarks, score.title),
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
-                        is LibraryResult.BookmarkResult -> {
-                            BookmarkRow(result) {
-                                onOpenBookmark(result.score, result.bookmark.pageIndex, visibleScoreIds)
+                            is LibraryResult.BookmarkResult -> {
+                                BookmarkRow(result) {
+                                    onOpenBookmark(result.score, result.bookmark.pageIndex, visibleScoreIds)
+                                }
+                                HorizontalDivider()
                             }
-                            HorizontalDivider()
                         }
                     }
                 }
+            }
+        }
+        val side = Modifier.weight(1f).fillMaxSize()
+        if (expanded && selecting) {
+            orderPane(side)
+        } else if (previewScore != null) {
+            ScorePreviewPane(previewScore, side, preview) { page ->
+                if (page == previewScore.lastPageIndex) onOpen(previewScore, visibleScoreIds)
+                else onOpenBookmark(previewScore, page, visibleScoreIds)
+            }
+        }
+    }
+    if (reviewOrder && !expanded && selecting && selection.isNotEmpty()) {
+        ModalBottomSheet(onDismissRequest = { reviewOrder = false }) {
+            orderPane(Modifier.fillMaxWidth().weight(1f, fill = false))
+            Button(
+                enabled = !busy && selection.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                onClick = { reviewOrder = false; choosing = true },
+            ) {
+                Text(stringResource(R.string.add_to_setlist))
             }
         }
     }
     if (choosing && selection.isNotEmpty()) {
         SetlistDestinationDialog(
             setlists = setlists,
-            onDismiss = { choosing = false },
+            busy = busy,
+            failed = saveError && pendingSave != null,
+            onDismiss = { choosing = false; pendingSave = null },
             onChoose = { submit(it.id, onAddToSetlist) },
             onCreate = { submit(it, onCreateWithScores) },
         )
@@ -300,6 +363,42 @@ private fun BookmarkPicker(score: Score, onOpen: (Int) -> Unit, onDismiss: () ->
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
     )
+}
+
+@Composable
+private fun FirstScore(expanded: Boolean, modifier: Modifier, actions: @Composable () -> Unit) {
+    val introduction: @Composable () -> Unit = {
+        Icon(
+            painterResource(R.drawable.ic_first_score), null,
+            modifier = Modifier.size(if (expanded) 156.dp else 92.dp, if (expanded) 112.dp else 66.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            stringResource(R.string.no_pdfs),
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            stringResource(R.string.import_hint),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val content = Modifier.widthIn(max = if (expanded) 900.dp else 480.dp).fillMaxWidth()
+            .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp)
+        if (expanded) {
+            Row(content, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(40.dp)) {
+                Column(Modifier.weight(0.9f), verticalArrangement = Arrangement.spacedBy(12.dp)) { introduction() }
+                Column(Modifier.weight(1.1f)) { actions() }
+            }
+        } else {
+            Column(content, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                introduction()
+                Column(Modifier.padding(top = 12.dp)) { actions() }
+            }
+        }
+    }
 }
 
 @Composable
@@ -391,26 +490,31 @@ internal fun NameDialog(
     initialValue: String,
     onDismiss: () -> Unit,
     onSave: (String) -> Unit,
+    busy: Boolean = false,
+    failed: Boolean = false,
 ) {
     var value by rememberSaveable(initialValue) { mutableStateOf(initialValue) }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(title) },
         text = {
             OutlinedTextField(
                 value = value,
                 onValueChange = { value = it.take(MAX_TITLE_LENGTH) },
+                enabled = !busy,
+                isError = failed,
+                supportingText = if (failed) ({ Text(stringResource(R.string.action_failed)) }) else null,
                 label = { Text(label) },
                 singleLine = true,
             )
         },
         confirmButton = {
-            TextButton(enabled = value.isNotBlank(), onClick = { onSave(value) }) {
+            TextButton(enabled = !busy && value.isNotBlank(), onClick = { onSave(value) }) {
                 Text(stringResource(R.string.save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
     )
 }

@@ -4,8 +4,8 @@
     <string name="app_name">CodaCue</string>
     <string name="tab_pdf">PDF</string>
     <string name="tab_setlists">Setlisty</string>
-    <string name="no_pdfs">Brak plików PDF</string>
-    <string name="import_hint">Dodaj PDF, skan lub zdjęcie.</string>
+    <string name="no_pdfs">Dodaj pierwsze nuty</string>
+    <string name="import_hint">Wybierz PDF lub zrób zdjęcie nut.</string>
     <string name="scan_with_scanit_hint">Zeskanuj strony do biblioteki jako PDF.</string>
     <string name="add_score">Dodaj nuty</string>
     <string name="scan_document">Skanuj strony</string>

@@ -3,8 +3,8 @@
     <string name="app_name">CodaCue</string>
     <string name="tab_pdf">PDF</string>
     <string name="tab_setlists">Setlists</string>
-    <string name="no_pdfs">No PDFs yet</string>
-    <string name="import_hint">Add a PDF, scan or photo to start.</string>
+    <string name="no_pdfs">Add your first score</string>
+    <string name="import_hint">Import a PDF or turn printed music into one.</string>
     <string name="scan_with_scanit_hint">Scan pages straight into your library as a PDF.</string>
     <string name="add_score">Add score</string>
     <string name="scan_document">Scan pages</string>

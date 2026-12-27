@@ -1,6 +1,9 @@
 package cz.teply.sheetset
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.runtime.toMutableStateList
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
@@ -18,6 +21,7 @@ import cz.teply.sheetset.data.LibraryCatalog
 import cz.teply.sheetset.data.Score
 import cz.teply.sheetset.data.Setlist
 import cz.teply.sheetset.ui.LibraryScreen
+import cz.teply.sheetset.ui.SelectionOrder
 import cz.teply.sheetset.ui.SetlistDetail
 import cz.teply.sheetset.ui.SheetSetActions
 import cz.teply.sheetset.ui.SheetSetApp
@@ -63,6 +67,74 @@ class CatalogWorkflowTest {
             .performTextReplacement("Night show")
         compose.onNodeWithText(context.getString(R.string.save)).performClick()
         compose.runOnIdle { assertEquals("Night show" to listOf(second.id, first.id), saved) }
+    }
+
+    @Test
+    fun jumpToPositionRejectsInvalidInputAndMovesOnlyTheChosenScore() {
+        val scores = (1..20).map { first.copy(id = "s$it", title = "Piece $it") }
+        val ids = scores.map { it.id }.toMutableStateList()
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            SheetSetTheme {
+                SelectionOrder(
+                    scores.associateBy { it.id }, ids, Modifier, enabled = true,
+                    move = { from, to -> ids.add(to, ids.removeAt(from)) },
+                    remove = {},
+                )
+            }
+        }
+        compose.onNodeWithContentDescription(context.getString(R.string.move_score, scores.first().title)).performClick()
+        val action = context.getString(R.string.move_score_action)
+        compose.onNode(hasSetTextAction()).performTextReplacement("21")
+        compose.onNodeWithText(action).assertIsNotEnabled()
+        compose.onNode(hasSetTextAction()).performTextReplacement("20")
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText(action).performClick()
+        compose.onNodeWithText(scores.first().title).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(scores.drop(1).map { it.id } + scores.first().id, ids.toList()) }
+    }
+
+    @Test
+    fun phoneReordersHiddenMatchesAndKeepsNameAfterFailure() {
+        val failed = mutableStateOf(false)
+        val searching = mutableStateOf(false)
+        var saved: Pair<String, List<String>>? = null
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            SheetSetTheme {
+                LibraryScreen(
+                    scores = listOf(first, second),
+                    onOpen = { _, _ -> },
+                    onOpenBookmark = { _, _, _ -> },
+                    onRename = { _, _ -> },
+                    onDelete = {},
+                    onLabels = { _, _ -> },
+                    searching = searching.value,
+                    onSearchingChange = { searching.value = it },
+                    saveError = failed.value,
+                    onCreateWithScores = { name, ids, _ -> saved = name to ids },
+                )
+            }
+        }
+        compose.onNodeWithText(context.getString(R.string.select)).performClick()
+        compose.onNodeWithText(second.title).performClick()
+        compose.onNodeWithText(first.title).performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.search_pdfs)).performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("solo")
+        compose.onNodeWithContentDescription(context.getString(R.string.edit_order)).performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.move_up) + " · " + first.title).performClick()
+        compose.onNodeWithText(context.getString(R.string.add_to_setlist)).performClick()
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement("Encore")
+        compose.onNodeWithText(context.getString(R.string.save)).performClick()
+        compose.runOnIdle {
+            assertEquals("Encore" to listOf(first.id, second.id), saved)
+            failed.value = true
+            saved = null
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Encore").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.save)).performClick()
+        compose.runOnIdle { assertEquals("Encore" to listOf(first.id, second.id), saved) }
     }
 
     @Test
@@ -124,7 +196,7 @@ class CatalogWorkflowTest {
         }
 
         compose.onNode(hasSetTextAction()).performTextReplacement("band")
-        compose.onNodeWithText(context.getString(R.string.pdf_page, 3, 8)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.pdf_page, 3, 8), substring = true).assertIsDisplayed()
         compose.onNodeWithContentDescription(context.getString(R.string.open_bookmarks, second.title)).performClick()
         compose.onNodeWithText("Coda").performClick()
 
@@ -134,13 +206,21 @@ class CatalogWorkflowTest {
     @Test
     fun setlistPickerKeepsTapOrderAcrossSearchesAndRestoration() {
         var added = emptyList<String>()
+        var requestId: String? = null
+        val savedId = mutableStateOf<String?>(null)
+        val failed = mutableStateOf(false)
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
             SheetSetTheme {
                 SetlistDetail(
                     setlist = Setlist("set", "Concert"),
                     scores = listOf(first, second),
-                    actions = SheetSetActions(addScores = { _, ids -> added = ids }),
+                    actions = SheetSetActions(appendSelection = { _, ids, request ->
+                        added = ids
+                        requestId = request
+                    }),
+                    savedSelectionId = savedId.value,
+                    saveError = failed.value,
                     busy = false,
                     onBack = {},
                 )
@@ -157,5 +237,15 @@ class CatalogWorkflowTest {
         compose.onNodeWithText(context.getString(R.string.add)).performClick()
 
         compose.runOnIdle { assertEquals(listOf(second.id, first.id), added) }
+        compose.runOnIdle { failed.value = true; added = emptyList() }
+        compose.onNodeWithText(context.getString(R.string.action_failed)).assertIsDisplayed()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText(context.getString(R.string.add)).performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(second.id, first.id), added)
+            failed.value = false
+            savedId.value = requireNotNull(requestId)
+        }
+        compose.onNode(isDialog()).assertDoesNotExist()
     }
 }

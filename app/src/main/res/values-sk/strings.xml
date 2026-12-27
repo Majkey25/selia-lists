@@ -4,8 +4,8 @@
     <string name="app_name">CodaCue</string>
     <string name="tab_pdf">PDF</string>
     <string name="tab_setlists">Setlisty</string>
-    <string name="no_pdfs">Zatiaľ žiadne PDF</string>
-    <string name="import_hint">Pridajte PDF, sken alebo fotku.</string>
+    <string name="no_pdfs">Pridajte prvé noty</string>
+    <string name="import_hint">Vyberte PDF alebo odfoťte vytlačené noty.</string>
     <string name="scan_with_scanit_hint">Naskenujte strany priamo do knižnice ako PDF.</string>
     <string name="add_score">Pridať noty</string>
     <string name="scan_document">Skenovať strany</string>

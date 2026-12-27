@@ -33,6 +33,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.background
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -164,34 +165,40 @@ internal fun CatalogRow(
     onLabels: () -> Unit,
     onDelete: () -> Unit,
     onSelect: (() -> Unit)? = null,
+    cover: (@Composable () -> Unit)? = null,
+    previewed: Boolean = false,
     shortcut: @Composable () -> Unit = {},
 ) {
     Row(
-        Modifier.fillMaxWidth().combinedClickable(
+        Modifier.fillMaxWidth().then(
+            if (previewed) Modifier.background(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.shapes.small)
+                .semantics { selected = true } else Modifier,
+        ).combinedClickable(
             onClick = onOpen,
             onLongClick = onSelect,
             onLongClickLabel = if (onSelect != null) stringResource(R.string.select) else null,
-        ).padding(vertical = 10.dp),
+        ).padding(vertical = if (cover != null) 5.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            painterResource(icon),
-            contentDescription = null,
-            modifier = Modifier.padding(end = 16.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
+        if (cover != null) {
+            cover()
+        } else {
+            Icon(
+                painterResource(icon),
+                contentDescription = null,
+                modifier = Modifier.padding(end = 16.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (labels.isNotEmpty()) {
-                Text(
-                    labels.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                (listOf(detail) + labels).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         shortcut()
         Box {

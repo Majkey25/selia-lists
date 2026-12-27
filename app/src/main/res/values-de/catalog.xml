@@ -12,4 +12,12 @@
     <string name="cancel_selection">Auswahl aufheben</string>
     <string name="added_to_setlist">Zu %1$s hinzugefügt</string>
     <string name="open_setlist">Öffnen</string>
+    <string name="preview_score">Vorschau von %1$s</string>
+    <string name="open_score_page">%1$s auf Seite %2$d öffnen</string>
+    <string name="score_order">Reihenfolge der Stücke</string>
+    <string name="select_in_order">Wähle Stücke aus, um sie hier anzuordnen.</string>
+    <string name="move_score_hint">Tippe auf eine Nummer, um ein Stück zu verschieben.</string>
+    <string name="move_score">%1$s verschieben</string>
+    <string name="score_position">Position (1–%1$d)</string>
+    <string name="move_score_action">Verschieben</string>
 </resources>

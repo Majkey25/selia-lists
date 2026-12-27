@@ -1,6 +1,8 @@
 package cz.teply.sheetset
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.util.LruCache
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -21,6 +23,10 @@ import cz.teply.sheetset.pdf.PageAnnotation
 import cz.teply.sheetset.pdf.PageCrops
 import cz.teply.sheetset.pdf.PdfExporter
 import cz.teply.sheetset.pdf.PdfExportLimitException
+import cz.teply.sheetset.pdf.PdfPageRenderer
+import cz.teply.sheetset.pdf.PdfPageRequest
+import cz.teply.sheetset.pdf.PdfSource
+import cz.teply.sheetset.settings.PageFit
 import cz.teply.sheetset.settings.AppSettings
 import cz.teply.sheetset.settings.AppLanguages
 import cz.teply.sheetset.settings.SettingsStore
@@ -143,6 +149,7 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
     fun deleteScore(scoreId: String) = launchAction {
         annotationSaves.discard(scoreId)
         repository.deleteScore(scoreId)
+        covers.remove(scoreId)
     }
 
     fun updateScoreLabels(scoreId: String, labels: List<String>) = launchAction {
@@ -176,6 +183,29 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
         if (restoringBackup) return
         settingsStore.save(settings)
         mutableState.update { it.copy(settings = settings) }
+    }
+
+    // Keep thumbnails out of the reader's cache and bound work during fast scrolling.
+    private val previewDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val covers = LruCache<String, Bitmap>(24)
+
+    suspend fun scorePreview(score: Score, page: Int, large: Boolean) = withContext(previewDispatcher) {
+        if (!large) covers.get(score.id)?.let { return@withContext it }
+        val width = if (large) 768 else 144
+        val height = if (large) 1024 else 200
+        try {
+            val source = PdfSource(repository.pdfFile(score))
+            PdfPageRenderer().use { renderer ->
+                val request = PdfPageRequest(source, page, width, height, PageFit.PAGE, 1f)
+                renderer.render(request, maxPixels = width * height)?.bitmap?.also {
+                    if (!large) covers.put(score.id, it)
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null // A missing page must not prevent opening the menu to repair or delete its entry.
+        }
     }
 
     fun openScore(score: Score, scoreIds: List<String> = listOf(score.id)) {
@@ -398,6 +428,7 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
                         input.use { backup -> repository.restoreBackup(backup) }
                     }
                     annotationSaves.discardAll()
+                    withContext(previewDispatcher) { covers.evictAll() }
                     pendingPositions.clear()
                     val catalog = repository.load()
                     mutableState.update {
