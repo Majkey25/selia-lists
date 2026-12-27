@@ -111,6 +111,17 @@ class LibraryRepositoryTest {
         val result = runCatching { repository.createSetlist("Invalid", listOf(first.id, "absent")) }
         assertTrue(result.exceptionOrNull() is IllegalArgumentException)
         assertEquals(listOf(setlist), LibraryRepository(root).load().setlists)
+
+        // Recreate the repository between the commit and the caller receiving confirmation.
+        val created = repository.createSetlist("Encore", order, "create-1")
+        assertEquals(created, LibraryRepository(root).createSetlist("Encore", order, "create-1"))
+        assertEquals(2, LibraryRepository(root).load().setlists.size)
+        val repeated = listOf(first.id, first.id)
+        repository.addScoresToSetlist(created.id, repeated, "append-1")
+        val reopened = LibraryRepository(root)
+        assertEquals("append-1", reopened.load().lastSelectionId)
+        assertEquals(order + repeated, reopened.addScoresToSetlist(created.id, repeated, "append-1")?.scoreIds)
+        assertEquals(order + repeated + repeated, reopened.addScoresToSetlist(created.id, repeated, "append-2")?.scoreIds)
     }
 
     @Test

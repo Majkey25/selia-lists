@@ -134,7 +134,7 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
     fun createSetlist(name: String) = launchAction { repository.createSetlist(name) }
 
     fun createSetlistWithScores(name: String, scoreIds: List<String>, requestId: String) = launchAction {
-        selectionSaved(requestId, repository.createSetlist(name, scoreIds))
+        selectionSaved(requestId, repository.createSetlist(name, scoreIds, requestId))
     }
 
     private suspend fun selectionSaved(requestId: String, setlist: Setlist) {
@@ -167,7 +167,7 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun addScores(setlistId: String, scoreIds: List<String>, requestId: String? = null) = launchAction {
-        val saved = repository.addScoresToSetlist(setlistId, scoreIds)
+        val saved = repository.addScoresToSetlist(setlistId, scoreIds, requestId)
         if (saved != null && requestId != null) selectionSaved(requestId, saved)
     }
 
@@ -434,6 +434,7 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
                     mutableState.update {
                         it.copy(
                             catalog = catalog,
+                            savedSelectionId = catalog.lastSelectionId,
                             reader = null,
                             loading = false,
                             settings = metadata?.settings ?: it.settings,
@@ -488,6 +489,7 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
                         })
                         it.copy(
                             catalog = updatedCatalog,
+                            savedSelectionId = updatedCatalog.lastSelectionId,
                             reader = it.reader?.refreshed(updatedCatalog),
                             loading = restoringBackup,
                             ready = true,

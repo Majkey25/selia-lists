@@ -410,6 +410,7 @@ class SheetSetFlowTest {
         composeRule.onNodeWithText("Add").performClick()
         composeRule.onNodeWithText("Add PDFs").performClick()
         composeRule.onAllNodesWithText("Song")[1].performClick()
+        composeRule.onNodeWithText("Already in this setlist: 1", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Add").performClick()
 
         composeRule.onAllNodesWithText("Song").assertCountEquals(2)

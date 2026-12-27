@@ -473,6 +473,7 @@ fun SetlistDetail(
         val claim = rememberSubmission(busy, saveError)
         AddScoresDialog(
             scores = scores,
+            existing = remember(setlist.scoreIds) { setlist.scoreIds.toSet() },
             busy = busy,
             failed = saveError && pendingAdd != null,
             onDismiss = { addDialog = false; pendingAdd = null },
@@ -628,6 +629,7 @@ private fun SetlistScoreRow(
 @Composable
 private fun AddScoresDialog(
     scores: List<Score>,
+    existing: Set<String>,
     busy: Boolean,
     failed: Boolean,
     onDismiss: () -> Unit,
@@ -649,6 +651,11 @@ private fun AddScoresDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (failed) Text(stringResource(R.string.action_failed), color = MaterialTheme.colorScheme.error)
                     CatalogSearchField(query, { query = it }, R.string.search_pdfs, Modifier.fillMaxWidth())
+                    val repeated = selected.count { it in existing }
+                    if (repeated > 0) Text(
+                        stringResource(R.string.already_in_setlist, repeated),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                     if (matches.isEmpty()) {
                         Text(stringResource(R.string.no_search_results))
                     } else {

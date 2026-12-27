@@ -114,10 +114,16 @@ class LibraryRepository(private val root: File) {
         null
     }
 
-    suspend fun createSetlist(name: String, scoreIds: List<String> = emptyList()): Setlist {
-        val id = UUID.randomUUID().toString()
-        return updateCatalog {
-            it.createSetlist(name, id).addScoresToSetlist(id, scoreIds)
+    suspend fun createSetlist(
+        name: String,
+        scoreIds: List<String> = emptyList(),
+        requestId: String? = null,
+    ): Setlist {
+        val id = requestId ?: UUID.randomUUID().toString()
+        return updateCatalog { catalog ->
+            if (requestId != null && catalog.setlists.any { it.id == id }) catalog
+            else catalog.createSetlist(name, id).addScoresToSetlist(id, scoreIds)
+                .copy(lastSelectionId = requestId ?: catalog.lastSelectionId)
         }.setlists.first { it.id == id }
     }
 
@@ -165,9 +171,17 @@ class LibraryRepository(private val root: File) {
     suspend fun addScoreToSetlist(setlistId: String, scoreId: String) =
         addScoresToSetlist(setlistId, listOf(scoreId))
 
-    suspend fun addScoresToSetlist(setlistId: String, scoreIds: List<String>): Setlist? {
+    suspend fun addScoresToSetlist(
+        setlistId: String,
+        scoreIds: List<String>,
+        requestId: String? = null,
+    ): Setlist? {
         if (scoreIds.isEmpty()) return null
-        return updateCatalog { it.addScoresToSetlist(setlistId, scoreIds) }.setlists.first { it.id == setlistId }
+        return updateCatalog { catalog ->
+            if (requestId != null && requestId == catalog.lastSelectionId) catalog
+            else catalog.addScoresToSetlist(setlistId, scoreIds)
+                .copy(lastSelectionId = requestId ?: catalog.lastSelectionId)
+        }.setlists.first { it.id == setlistId }
     }
 
     suspend fun removeScoreFromSetlist(displayed: Setlist, index: Int) {

@@ -99,8 +99,11 @@ data class Setlist(
 data class LibraryCatalog(
     val scores: List<Score> = emptyList(),
     val setlists: List<Setlist> = emptyList(),
+    // Stored in the same atomic write as the scores, so a restored draft can see its receipt.
+    val lastSelectionId: String? = null,
 ) {
     init {
+        require(lastSelectionId == null || (lastSelectionId.length <= 64 && lastSelectionId.matches(ID_PATTERN)))
         require(setlists.sumOf { it.scoreIds.size.toLong() } <= MAX_CATALOG_SETLIST_ENTRIES) {
             "Library has too many setlist entries"
         }
@@ -281,6 +284,7 @@ object CatalogJson {
 
     fun encode(catalog: LibraryCatalog): String = JSONObject()
         .put("version", VERSION)
+        .put("lastSelectionId", catalog.lastSelectionId)
         .put(
             "scores",
             JSONArray().apply {
@@ -364,7 +368,8 @@ object CatalogJson {
         require(setlists.all { setlist -> setlist.scoreIds.all(scoreIds::contains) }) {
             "Setlist references a missing score"
         }
-        return LibraryCatalog(scores, setlists)
+        val receipt = if (root.isNull("lastSelectionId")) null else root.getString("lastSelectionId")
+        return LibraryCatalog(scores, setlists, receipt)
     }
 
     private fun JSONObject.toScore(version: Int): Score {
