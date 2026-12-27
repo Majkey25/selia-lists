@@ -27,6 +27,8 @@ import cz.teply.sheetset.ui.SheetSetActions
 import cz.teply.sheetset.ui.SheetSetApp
 import cz.teply.sheetset.ui.SheetSetTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Rule
 import org.junit.Test
 
@@ -67,6 +69,27 @@ class CatalogWorkflowTest {
             .performTextReplacement("Night show")
         compose.onNodeWithText(context.getString(R.string.save)).performClick()
         compose.runOnIdle { assertEquals("Night show" to listOf(second.id, first.id), saved) }
+    }
+
+    @Test
+    fun saveConfirmationLeavesNavigationVisibleAndOpensTheSavedSetlist() {
+        val saved = MutableSharedFlow<Setlist>(extraBufferCapacity = 1)
+        val concert = Setlist("concert", "Winter concert", listOf(first.id))
+        compose.setContent {
+            SheetSetTheme {
+                SheetSetApp(
+                    LibraryUiState(catalog = LibraryCatalog(listOf(first), listOf(concert))),
+                    SheetSetActions(setlistSaves = saved),
+                )
+            }
+        }
+        compose.waitUntil(5_000) { saved.subscriptionCount.value == 1 }
+        compose.runOnIdle { assertTrue(saved.tryEmit(concert)) }
+        val open = compose.onNodeWithText(context.getString(R.string.open_setlist)).assertIsDisplayed()
+        val tab = compose.onNodeWithText(context.getString(R.string.tab_setlists)).assertIsDisplayed()
+        assertTrue(open.fetchSemanticsNode().boundsInRoot.bottom <= tab.fetchSemanticsNode().boundsInRoot.top)
+        open.performClick()
+        compose.onNodeWithText(concert.name).assertIsDisplayed()
     }
 
     @Test

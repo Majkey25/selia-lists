@@ -4,7 +4,7 @@
     <string name="tab_pdf">PDF</string>
     <string name="tab_setlists">Setlists</string>
     <string name="no_pdfs">Add your first score</string>
-    <string name="import_hint">Import a PDF or turn printed music into one.</string>
+    <string name="import_hint">Open a PDF or scan printed music.</string>
     <string name="scan_with_scanit_hint">Scan pages straight into your library as a PDF.</string>
     <string name="add_score">Add score</string>
     <string name="scan_document">Scan pages</string>

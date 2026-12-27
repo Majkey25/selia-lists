@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -124,15 +125,11 @@ fun SheetSetApp(
 
     Box(Modifier.fillMaxSize().imePadding()) {
         SheetSetContent(state, actions, windowLayout, snackbarHost)
-        SnackbarHost(
-            hostState = snackbarHost,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
-        )
     }
 }
 
 @Composable
-private fun SheetSetContent(
+private fun BoxScope.SheetSetContent(
     state: LibraryUiState,
     actions: SheetSetActions,
     windowLayout: WindowLayout,
@@ -195,20 +192,25 @@ private fun SheetSetContent(
         }
     }
 
-    state.reader?.let { reader ->
+    val reader = state.reader
+    val fullScreenSetlist = activeSetlist?.takeIf { selectedTab == 1 && windowLayout != WindowLayout.EXPANDED }
+    if (reader != null) {
         ReaderScreen(reader, state.settings, windowLayout, actions)
-        return
-    }
-
-    if (selectedTab == 1 && activeSetlist != null && windowLayout != WindowLayout.EXPANDED) {
+    } else if (fullScreenSetlist != null) {
         SetlistDetail(
-            setlist = activeSetlist,
+            setlist = fullScreenSetlist,
             scores = state.catalog.scores,
             actions = actions,
             busy = state.loading,
             savedSelectionId = state.savedSelectionId,
             saveError = state.error != null,
             onBack = { activeSetlistId = null },
+        )
+    }
+    if (reader != null || fullScreenSetlist != null) {
+        SnackbarHost(
+            hostState = snackbarHost,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
         )
         return
     }
@@ -232,6 +234,7 @@ private fun SheetSetContent(
         },
     ) {
         Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHost) },
             topBar = {
                 Column {
                     SheetHeader(
