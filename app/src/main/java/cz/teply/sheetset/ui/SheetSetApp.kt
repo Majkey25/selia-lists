@@ -235,7 +235,16 @@ private fun BoxScope.SheetSetContent(
         },
     ) {
         Scaffold(
-            snackbarHost = { SnackbarHost(snackbarHost) },
+            snackbarHost = {
+                if (windowLayout == WindowLayout.EXPANDED && selectedTab == 0) {
+                    // Keep the preview's page controls available while the confirmation is visible.
+                    Box(Modifier.fillMaxWidth()) {
+                        SnackbarHost(snackbarHost, Modifier.fillMaxWidth(0.5f))
+                    }
+                } else {
+                    SnackbarHost(snackbarHost)
+                }
+            },
             topBar = {
                 Column {
                     SheetHeader(

@@ -27,6 +27,7 @@ import cz.teply.sheetset.ui.SetlistDetail
 import cz.teply.sheetset.ui.SheetSetActions
 import cz.teply.sheetset.ui.SheetSetApp
 import cz.teply.sheetset.ui.SheetSetTheme
+import cz.teply.sheetset.ui.WindowLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -91,6 +92,26 @@ class CatalogWorkflowTest {
         assertTrue(open.fetchSemanticsNode().boundsInRoot.bottom <= tab.fetchSemanticsNode().boundsInRoot.top)
         open.performClick()
         compose.onNodeWithText(concert.name).assertIsDisplayed()
+    }
+
+    @Test
+    fun saveConfirmationKeepsThePreviewPageControlsClearOnWideScreens() {
+        val saved = MutableSharedFlow<Setlist>(extraBufferCapacity = 1)
+        val concert = Setlist("concert", "Winter concert", listOf(first.id))
+        compose.setContent {
+            SheetSetTheme {
+                SheetSetApp(
+                    LibraryUiState(catalog = LibraryCatalog(listOf(first), listOf(concert))),
+                    SheetSetActions(setlistSaves = saved),
+                    windowLayout = WindowLayout.EXPANDED,
+                )
+            }
+        }
+        compose.waitUntil(5_000) { saved.subscriptionCount.value == 1 }
+        compose.runOnIdle { assertTrue(saved.tryEmit(concert)) }
+        val open = compose.onNodeWithText(context.getString(R.string.open_setlist)).assertIsDisplayed()
+        val previous = compose.onNodeWithContentDescription(context.getString(R.string.previous)).assertIsDisplayed()
+        assertTrue(open.fetchSemanticsNode().boundsInRoot.right <= previous.fetchSemanticsNode().boundsInRoot.left)
     }
 
     @Test
