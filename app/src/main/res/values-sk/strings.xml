@@ -34,6 +34,7 @@
     <string name="cancel">Zrušiť</string>
     <string name="search_pdfs">Hľadať v PDF</string>
     <string name="no_search_results">Žiadne výsledky</string>
+    <string name="already_in_setlist">Už v zozname: %1$d. Pridajú sa znova.</string>
     <string name="edit_order">Upraviť poradie</string>
     <string name="rename">Premenovať</string>
     <string name="delete">Odstrániť</string>

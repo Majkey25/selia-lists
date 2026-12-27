@@ -34,6 +34,7 @@
     <string name="cancel">Cancel</string>
     <string name="search_pdfs">Search PDFs</string>
     <string name="no_search_results">No matches</string>
+    <string name="already_in_setlist">Already in this setlist: %1$d. Added again if selected.</string>
     <string name="edit_order">Edit order</string>
     <string name="rename">Rename</string>
     <string name="delete">Delete</string>

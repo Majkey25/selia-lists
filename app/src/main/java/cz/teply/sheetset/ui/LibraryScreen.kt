@@ -56,7 +56,6 @@ import cz.teply.sheetset.data.MAX_LABELS
 import cz.teply.sheetset.data.MAX_TITLE_LENGTH
 import cz.teply.sheetset.data.Score
 import cz.teply.sheetset.data.Setlist
-import java.util.UUID
 
 private val scoreSortOptions = listOf(
     SortOption(LibrarySort.TITLE, R.string.sort_title, R.drawable.ic_alphabetical_24),
@@ -113,12 +112,6 @@ fun LibraryScreen(
         choosing = false
         selecting = false
         selection.clear()
-    }
-    fun submit(destination: String, save: (String, List<String>, String) -> Unit) {
-        if (busy || !choosing || selection.isEmpty()) return
-        val requestId = UUID.randomUUID().toString()
-        pendingSave = requestId
-        save(destination, selection.toList(), requestId)
     }
     LaunchedEffect(savedSelectionId, selection.isEmpty()) {
         if (selection.isEmpty()) {
@@ -179,8 +172,8 @@ fun LibraryScreen(
                         Icon(painterResource(R.drawable.ic_close_24), stringResource(R.string.cancel_selection))
                     }
                     if (!expanded) {
-                        IconButton(enabled = selection.isNotEmpty() && !busy, onClick = { reviewOrder = true }) {
-                            Icon(painterResource(R.drawable.ic_sort_24), stringResource(R.string.edit_order))
+                        TextButton(enabled = selection.isNotEmpty() && !busy, onClick = { reviewOrder = true }) {
+                            Text(stringResource(R.string.edit_order))
                         }
                     }
                     Button(
@@ -295,8 +288,16 @@ fun LibraryScreen(
         }
     }
     if (choosing && selection.isNotEmpty()) {
+        val claim = rememberSubmission(busy, saveError)
+        fun submit(destination: String, save: (String, List<String>, String) -> Unit) {
+            if (!choosing || selection.isEmpty()) return
+            val requestId = claim() ?: return
+            pendingSave = requestId
+            save(destination, selection.toList(), requestId)
+        }
         SetlistDestinationDialog(
             setlists = setlists,
+            selected = selection.toSet(),
             busy = busy,
             failed = saveError && pendingSave != null,
             onDismiss = { choosing = false; pendingSave = null },

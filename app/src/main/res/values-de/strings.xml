@@ -34,6 +34,7 @@
     <string name="cancel">Abbrechen</string>
     <string name="search_pdfs">PDFs suchen</string>
     <string name="no_search_results">Keine Treffer</string>
+    <string name="already_in_setlist">Bereits in der Setliste: %1$d. Werden erneut hinzugefügt.</string>
     <string name="edit_order">Reihenfolge ändern</string>
     <string name="rename">Umbenennen</string>
     <string name="delete">Löschen</string>

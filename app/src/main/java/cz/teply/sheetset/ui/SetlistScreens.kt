@@ -470,13 +470,14 @@ fun SetlistDetail(
         }
     }
     if (addDialog) {
+        val claim = rememberSubmission(busy, saveError)
         AddScoresDialog(
             scores = scores,
             busy = busy,
             failed = saveError && pendingAdd != null,
             onDismiss = { addDialog = false; pendingAdd = null },
             onAdd = { selected ->
-                val requestId = UUID.randomUUID().toString()
+                val requestId = claim() ?: return@AddScoresDialog
                 pendingAdd = requestId
                 actions.appendSelection(setlist.id, selected, requestId)
             },
@@ -732,9 +733,26 @@ internal fun ScoreSelectionList(
     }
 }
 
+// A second tap can reach the same dialog before the busy state is drawn.
+// Only the request ID survives recreation. The view model owns the running write.
+@Composable
+internal fun rememberSubmission(busy: Boolean, failed: Boolean): () -> String? {
+    var submitted by remember { mutableStateOf(false) }
+    LaunchedEffect(busy, failed, submitted) {
+        if (!busy && failed) submitted = false
+    }
+    return {
+        if (busy || submitted) null else {
+            submitted = true
+            UUID.randomUUID().toString()
+        }
+    }
+}
+
 @Composable
 internal fun SetlistDestinationDialog(
     setlists: List<Setlist>,
+    selected: Set<String>,
     busy: Boolean,
     failed: Boolean,
     onDismiss: () -> Unit,
@@ -775,6 +793,12 @@ internal fun SetlistDestinationDialog(
                                 .heightIn(min = 56.dp).padding(vertical = 8.dp),
                         ) {
                             Text(setlist.name, style = MaterialTheme.typography.titleMedium)
+                            val repeated = setlist.scoreIds.intersect(selected).size
+                            if (repeated > 0) Text(
+                                stringResource(R.string.already_in_setlist, repeated),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
                             val count = setlist.scoreIds.size
                             Text(
                                 (listOf(pluralStringResource(R.plurals.score_count, count, count)) + setlist.labels)

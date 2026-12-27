@@ -1,5 +1,6 @@
 package cz.teply.sheetset
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.runtime.toMutableStateList
@@ -144,7 +145,7 @@ class CatalogWorkflowTest {
         compose.onNodeWithText(first.title).performClick()
         compose.onNodeWithContentDescription(context.getString(R.string.search_pdfs)).performClick()
         compose.onNode(hasSetTextAction()).performTextReplacement("solo")
-        compose.onNodeWithContentDescription(context.getString(R.string.edit_order)).performClick()
+        compose.onNodeWithText(context.getString(R.string.edit_order)).performClick()
         compose.onNodeWithContentDescription(context.getString(R.string.move_up) + " · " + first.title).performClick()
         compose.onNodeWithText(context.getString(R.string.add_to_setlist)).performClick()
         compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement("Encore")
@@ -163,7 +164,8 @@ class CatalogWorkflowTest {
     @Test
     fun resumeAndAppendToAnExistingSetlistUseTheRightScore() {
         val recent = second.copy(lastViewedAtEpochMs = 100L)
-        val setlist = Setlist("set", "Rehearsal", listOf(first.id))
+        val setlist = Setlist("set", "Rehearsal", listOf(first.id, recent.id))
+        var submissions = 0
         var opened: Score? = null
         var appended: Pair<String, List<String>>? = null
         var requestId: String? = null
@@ -178,6 +180,7 @@ class CatalogWorkflowTest {
                     SheetSetActions(
                         openScore = { score, _ -> opened = score },
                         appendSelection = { id, ids, request ->
+                            submissions++
                             appended = id to ids
                             requestId = request
                         },
@@ -190,8 +193,13 @@ class CatalogWorkflowTest {
         compose.onNodeWithText(context.getString(R.string.select)).performClick()
         compose.onNodeWithText(recent.title).performScrollTo().performClick()
         compose.onNodeWithText(context.getString(R.string.add_to_setlist_count, 1)).performClick()
-        compose.onNodeWithText(setlist.name).performClick()
-        compose.runOnIdle { assertEquals(setlist.id to listOf(recent.id), appended) }
+        compose.onNodeWithText(context.getString(R.string.already_in_setlist, 1)).assertIsDisplayed()
+        val tap = requireNotNull(compose.onNodeWithText(setlist.name).fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        compose.runOnIdle { tap(); tap() }
+        compose.runOnIdle {
+            assertEquals(1, submissions)
+            assertEquals(setlist.id to listOf(recent.id), appended)
+        }
         val selected = context.getString(R.string.add_to_setlist_count, 1)
         compose.onNodeWithText(selected).assertIsDisplayed()
         compose.runOnIdle { savedId.value = "unrelated" }
