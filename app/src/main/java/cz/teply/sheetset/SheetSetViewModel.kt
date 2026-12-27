@@ -17,6 +17,7 @@ import cz.teply.sheetset.data.Bookmark
 import cz.teply.sheetset.data.PdfImport
 import cz.teply.sheetset.data.ReaderPositionUpdate
 import cz.teply.sheetset.data.Score
+import cz.teply.sheetset.data.SelectionRequest
 import cz.teply.sheetset.data.Setlist
 import cz.teply.sheetset.pdf.DocumentAnnotations
 import cz.teply.sheetset.pdf.PageAnnotation
@@ -133,9 +134,9 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
 
     fun createSetlist(name: String) = launchAction { repository.createSetlist(name) }
 
-    fun createSetlistWithScores(name: String, scoreIds: List<String>, requestId: String) =
-        launchAction(selectionId = requestId) {
-            selectionSaved(requestId, repository.createSetlist(name, scoreIds, requestId))
+    fun createSetlistWithScores(name: String, scoreIds: List<String>, request: SelectionRequest) =
+        launchAction(selectionId = request.id) {
+            selectionSaved(request.id, repository.createSetlist(name, scoreIds, request))
         }
 
     private suspend fun selectionSaved(requestId: String, setlist: Setlist) {
@@ -167,10 +168,10 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
         repository.updateSetlistLabels(setlistId, labels)
     }
 
-    fun addScores(setlistId: String, scoreIds: List<String>, requestId: String? = null) =
-        launchAction(selectionId = requestId) {
-            val saved = repository.addScoresToSetlist(setlistId, scoreIds, requestId)
-            if (requestId != null) selectionSaved(requestId, requireNotNull(saved))
+    fun addScores(setlistId: String, scoreIds: List<String>, request: SelectionRequest? = null) =
+        launchAction(selectionId = request?.id) {
+            val saved = repository.addScoresToSetlist(setlistId, scoreIds, request)
+            if (request != null) selectionSaved(request.id, requireNotNull(saved))
         }
 
     fun removeScore(displayed: Setlist, index: Int) = launchAction {

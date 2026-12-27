@@ -55,6 +55,7 @@
     <string name="no_scores_in_setlist">Brak plików PDF w tej setliście</string>
     <string name="choose_pdfs">Wybierz pliki PDF z biblioteki.</string>
     <string name="import_first">Najpierw zaimportuj pliki na karcie PDF.</string>
+    <string name="selection_expired">Nie można już sprawdzić, czy ten starszy wybór został zapisany. Sprawdź setlistę przed ponownym dodaniem utworów.</string>
     <string name="action_failed">Nie udało się ukończyć działania.</string>
     <string name="backup_needs_update">Ta kopia zapasowa używa nowszego formatu. Zaktualizuj CodaCue i spróbuj ponownie.</string>
     <string name="annotation_limit_reached">Ta zmiana przekracza limit złożoności adnotacji. Dotychczasowe adnotacje zostały zachowane.</string>

@@ -98,6 +98,18 @@ data class Setlist(
 
 private const val RECEIPT_LIMIT = 32
 
+/** The last receipt seen when the dialog opened establishes how far back we can check a retry. */
+data class SelectionRequest(val id: String, val previousReceipt: String?) {
+    fun requireHistory(receipts: List<String>) {
+        require(canVerify(previousReceipt, receipts)) { "Selection is older than the saved receipt history" }
+    }
+
+    companion object {
+        fun canVerify(previousReceipt: String?, receipts: List<String>): Boolean =
+            if (previousReceipt == null) receipts.size < RECEIPT_LIMIT else previousReceipt in receipts
+    }
+}
+
 data class LibraryCatalog(
     val scores: List<Score> = emptyList(),
     val setlists: List<Setlist> = emptyList(),

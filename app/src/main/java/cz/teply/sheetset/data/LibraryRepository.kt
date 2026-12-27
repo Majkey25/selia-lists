@@ -117,14 +117,16 @@ class LibraryRepository(private val root: File) {
     suspend fun createSetlist(
         name: String,
         scoreIds: List<String> = emptyList(),
-        requestId: String? = null,
+        request: SelectionRequest? = null,
     ): Setlist {
+        val requestId = request?.id
         val id = requestId ?: UUID.randomUUID().toString()
         return updateCatalog { catalog ->
             if (requestId != null && catalog.setlists.any { it.id == id }) catalog
             else {
                 // A late retry must not recreate a setlist the user already deleted.
                 require(requestId == null || requestId !in catalog.selectionReceipts)
+                request?.requireHistory(catalog.selectionReceipts)
                 catalog.createSetlist(name, id).addScoresToSetlist(id, scoreIds).recordSelection(requestId)
             }
         }.setlists.first { it.id == id }
@@ -177,13 +179,15 @@ class LibraryRepository(private val root: File) {
     suspend fun addScoresToSetlist(
         setlistId: String,
         scoreIds: List<String>,
-        requestId: String? = null,
+        request: SelectionRequest? = null,
     ): Setlist? {
         if (scoreIds.isEmpty()) return null
         return updateCatalog { catalog ->
-            if (requestId != null && requestId in catalog.selectionReceipts) catalog
-            else catalog.addScoresToSetlist(setlistId, scoreIds)
-                .recordSelection(requestId)
+            if (request != null && request.id in catalog.selectionReceipts) catalog
+            else {
+                request?.requireHistory(catalog.selectionReceipts)
+                catalog.addScoresToSetlist(setlistId, scoreIds).recordSelection(request?.id)
+            }
         }.setlists.first { it.id == setlistId }
     }
 

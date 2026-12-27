@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isDialog
@@ -158,8 +159,8 @@ class CatalogWorkflowTest {
                     searching = searching.value,
                     onSearchingChange = { searching.value = it },
                     failedSelection = failed.value,
-                    onCreateWithScores = { name, ids, id ->
-                        attempts += id
+                    onCreateWithScores = { name, ids, request ->
+                        attempts += request.id
                         saved = name to ids
                     },
                 )
@@ -191,6 +192,77 @@ class CatalogWorkflowTest {
     }
 
     @Test
+    fun closingAnExpiredLibraryDraftClearsScoresHiddenBySearch() {
+        var history = emptyList<String>()
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            SheetSetTheme {
+                val receipts = remember { history }
+                SheetSetApp(
+                    LibraryUiState(catalog = LibraryCatalog(listOf(first, second), selectionReceipts = receipts)),
+                    SheetSetActions(),
+                )
+            }
+        }
+        compose.onNodeWithText(context.getString(R.string.select)).performClick()
+        compose.onNodeWithText(first.title).performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.search_pdfs)).performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("solo")
+        compose.onNodeWithText(context.getString(R.string.add_to_setlist_count, 1)).performClick()
+        compose.runOnIdle { history = List(32) { "later-$it" } }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText(context.getString(R.string.selection_expired)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.close)).performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.cancel_selection)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.add_to_setlist_count, 1)).assertDoesNotExist()
+    }
+
+    @Test
+    fun aConfirmedAppendCannotSilentlyConsumeANewEncoreAfterRestore() {
+        reopenAfterRestore(expired = false)
+    }
+
+    @Test
+    fun aRestoredSelectionCannotAppendAgainOnceItsReceiptsExpire() {
+        reopenAfterRestore(expired = true)
+    }
+
+    private fun reopenAfterRestore(expired: Boolean) {
+        var history = emptyList<String>()
+        val attempts = mutableListOf<String>()
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            SheetSetTheme {
+                SetlistDetail(
+                    setlist = Setlist("set", "Rehearsal"),
+                    scores = listOf(first),
+                    actions = SheetSetActions(appendSelection = { _, _, request -> attempts += request.id }),
+                    selectionReceipts = remember { history },
+                    busy = false,
+                    onBack = {},
+                )
+            }
+        }
+        compose.onNodeWithText(context.getString(R.string.add_pdfs)).performClick()
+        compose.onNodeWithText(first.title).performClick()
+        compose.onNodeWithText(context.getString(R.string.add)).performClick()
+        // The commit completes after Android saves state but before the new screen first draws.
+        compose.runOnIdle { history = if (expired) List(32) { "later-$it" } else listOf(attempts.single()) }
+        restoration.emulateSavedInstanceStateRestore()
+        if (expired) {
+            compose.onNodeWithText(context.getString(R.string.selection_expired)).assertIsDisplayed()
+            compose.onNodeWithText(context.getString(R.string.close)).performClick()
+        }
+        compose.runOnIdle { assertEquals(1, attempts.size) }
+
+        compose.onNodeWithText(context.getString(R.string.add_pdfs)).performClick()
+        compose.onNodeWithText(context.getString(R.string.add)).assertIsNotEnabled()
+        compose.onNodeWithText(first.title).performClick()
+        compose.onNodeWithText(context.getString(R.string.add)).performClick()
+        compose.runOnIdle { assertEquals(2, attempts.distinct().size) }
+    }
+
+    @Test
     fun resumeAndAppendToAnExistingSetlistUseTheRightScore() {
         val recent = second.copy(lastViewedAtEpochMs = 100L)
         val setlist = Setlist("set", "Rehearsal", listOf(first.id, recent.id))
@@ -214,7 +286,7 @@ class CatalogWorkflowTest {
                         appendSelection = { id, ids, request ->
                             submissions++
                             appended = id to ids
-                            requestId = request
+                            requestId = request.id
                         },
                     ),
                 )
@@ -282,7 +354,7 @@ class CatalogWorkflowTest {
                     scores = listOf(first, second),
                     actions = SheetSetActions(appendSelection = { _, ids, request ->
                         added = ids
-                        requestId = request
+                        requestId = request.id
                     }),
                     selectionReceipts = listOfNotNull(savedId.value, "other-window"),
                     failedSelection = failed.value,

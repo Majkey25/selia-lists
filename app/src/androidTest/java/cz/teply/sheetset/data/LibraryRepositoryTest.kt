@@ -113,24 +113,43 @@ class LibraryRepositoryTest {
         assertEquals(listOf(setlist), LibraryRepository(root).load().setlists)
 
         // Recreate the repository between the commit and the caller receiving confirmation.
-        val created = repository.createSetlist("Encore", order, "create-1")
-        assertEquals(created, LibraryRepository(root).createSetlist("Encore", order, "create-1"))
+        val create = SelectionRequest("create-1", null)
+        val append = SelectionRequest("append-1", create.id)
+        val created = repository.createSetlist("Encore", order, create)
+        assertEquals(created, LibraryRepository(root).createSetlist("Encore", order, create))
         assertEquals(2, LibraryRepository(root).load().setlists.size)
         val repeated = listOf(first.id, first.id)
-        repository.addScoresToSetlist(created.id, repeated, "append-1")
+        repository.addScoresToSetlist(created.id, repeated, append)
         val reopened = LibraryRepository(root)
         assertEquals("append-1", reopened.load().selectionReceipts.last())
-        assertEquals(order + repeated, reopened.addScoresToSetlist(created.id, repeated, "append-1")?.scoreIds)
+        assertEquals(order + repeated, reopened.addScoresToSetlist(created.id, repeated, append)?.scoreIds)
         val saved = order + repeated + repeated
-        assertEquals(saved, reopened.addScoresToSetlist(created.id, repeated, "append-2")?.scoreIds)
+        assertEquals(saved, reopened.addScoresToSetlist(created.id, repeated, SelectionRequest("append-2", append.id))?.scoreIds)
         val restored = LibraryRepository(root)
-        assertEquals(saved, restored.addScoresToSetlist(created.id, repeated, "append-1")?.scoreIds)
+        assertEquals(saved, restored.addScoresToSetlist(created.id, repeated, append)?.scoreIds)
         assertEquals("append-2", restored.load().selectionReceipts.last())
-        assertEquals(saved + repeated, restored.addScoresToSetlist(created.id, repeated, "append-3")?.scoreIds)
+        assertEquals(saved + repeated, restored.addScoresToSetlist(created.id, repeated, SelectionRequest("append-3", "append-2"))?.scoreIds)
         restored.deleteSetlist(created.id)
-        val delayed = runCatching { restored.createSetlist("Encore", order, "create-1") }
+        val delayed = runCatching { restored.createSetlist("Encore", order, create) }
         assertTrue(delayed.exceptionOrNull() is IllegalArgumentException)
         assertEquals(listOf(setlist), restored.load().setlists)
+
+        val oldAppend = SelectionRequest("append-4", "append-3")
+        restored.addScoresToSetlist(setlist.id, repeated, oldAppend)
+        var lastReceipt = oldAppend.id
+        repeat(32) {
+            val next = SelectionRequest("later-$it", lastReceipt)
+            restored.addScoresToSetlist(setlist.id, listOf(first.id), next)
+            lastReceipt = next.id
+        }
+        val fresh = LibraryRepository(root)
+        val beforeRetry = fresh.load()
+        assertTrue(runCatching { fresh.createSetlist("Encore", order, create) }.exceptionOrNull() is IllegalArgumentException)
+        val duplicate = runCatching { fresh.addScoresToSetlist(setlist.id, repeated, oldAppend) }
+        assertTrue(duplicate.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(beforeRetry, fresh.load())
+        val encore = fresh.addScoresToSetlist(setlist.id, repeated, SelectionRequest("encore", lastReceipt))
+        assertEquals(beforeRetry.setlists.single().scoreIds + repeated, encore?.scoreIds)
     }
 
     @Test

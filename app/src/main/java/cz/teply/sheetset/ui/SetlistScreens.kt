@@ -40,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -73,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import cz.teply.sheetset.R
 import cz.teply.sheetset.data.Score
+import cz.teply.sheetset.data.SelectionRequest
 import cz.teply.sheetset.data.Setlist
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -237,11 +239,11 @@ fun SetlistDetail(
     selectionReceipts: List<String> = emptyList(),
     failedSelection: String? = null,
 ) {
-    var addDialog by rememberSaveable(setlist.id) { mutableStateOf(false) }
+    var addDraft by rememberSaveable(setlist.id) { mutableStateOf<String?>(null) }
     var pendingAdd by rememberSaveable(setlist.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(selectionReceipts, pendingAdd) {
         if (pendingAdd in selectionReceipts) {
-            addDialog = false
+            addDraft = null
             pendingAdd = null
         }
     }
@@ -343,7 +345,7 @@ fun SetlistDetail(
     }
 
     val navigateBack = if (editing) ::exitEditing else onBack
-    BackHandler(enabled = editing && handleEditingBack && !addDialog, onBack = ::exitEditing)
+    BackHandler(enabled = editing && handleEditingBack && addDraft == null, onBack = ::exitEditing)
 
     fun dragBy(amount: Float) {
         val currentIndex = dragOrigin.takeIf { it >= 0 } ?: return
@@ -373,7 +375,7 @@ fun SetlistDetail(
                     enabled = editing || interactionEnabled,
                     shape = MaterialTheme.shapes.small,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    onClick = { if (editing) exitEditing() else addDialog = true },
+                    onClick = { if (editing) exitEditing() else addDraft = UUID.randomUUID().toString() },
                 ) {
                     Icon(
                         painterResource(if (editing) R.drawable.ic_done_24 else R.drawable.ic_add_24),
@@ -388,7 +390,7 @@ fun SetlistDetail(
                 if (editing || setlist.scoreIds.isNotEmpty()) {
                     TextButton(
                         enabled = interactionEnabled,
-                        onClick = { if (editing) addDialog = true else editing = true },
+                        onClick = { if (editing) addDraft = UUID.randomUUID().toString() else editing = true },
                     ) {
                         Icon(
                             painterResource(if (editing) R.drawable.ic_add_24 else R.drawable.ic_drag_handle_24),
@@ -470,21 +472,26 @@ fun SetlistDetail(
             detail(Modifier.padding(padding))
         }
     }
-    if (addDialog) {
+    val draft = addDraft
+    if (draft != null && pendingAdd !in selectionReceipts) key(draft) {
         val failed = pendingAdd != null && pendingAdd == failedSelection
-        val claim = rememberSubmission(busy, failed)
-        AddScoresDialog(
-            scores = scores,
-            existing = remember(setlist.scoreIds) { setlist.scoreIds.toSet() },
-            busy = busy,
-            failed = failed,
-            onDismiss = { addDialog = false; pendingAdd = null },
-            onAdd = { selected ->
-                val requestId = claim(setlist.id, selected) ?: return@AddScoresDialog
-                pendingAdd = requestId
-                actions.appendSelection(setlist.id, selected, requestId)
-            },
-        )
+        val dismiss = { addDraft = null; pendingAdd = null }
+        val claim = rememberSubmission(draft, busy, failed, selectionReceipts, dismiss)
+        if (claim != null) {
+            AddScoresDialog(
+                scores = scores,
+                existing = remember(setlist.scoreIds) { setlist.scoreIds.toSet() },
+                busy = busy,
+                failed = failed,
+                onDismiss = dismiss,
+                onAdd = { selected ->
+                    if (draft != addDraft) return@AddScoresDialog
+                    val request = claim(setlist.id, selected) ?: return@AddScoresDialog
+                    pendingAdd = request.id
+                    actions.appendSelection(setlist.id, selected, request)
+                },
+            )
+        }
     }
 }
 
@@ -748,8 +755,23 @@ internal fun ScoreSelectionList(
 // The same draft, destination and ordered scores must identify the same write after a retry.
 // Reopening a dismissed dialog creates a new draft, so a deliberate encore still works.
 @Composable
-internal fun rememberSubmission(busy: Boolean, failed: Boolean): (String, List<String>) -> String? {
-    val draft = rememberSaveable { UUID.randomUUID().toString() }
+internal fun rememberSubmission(
+    draft: String,
+    busy: Boolean,
+    failed: Boolean,
+    receipts: List<String>,
+    onExpired: () -> Unit,
+): ((String, List<String>) -> SelectionRequest?)? {
+    // An empty history needs a saveable sentinel too, even after the process is recreated.
+    val previous = rememberSaveable { receipts.lastOrNull().orEmpty() }.ifEmpty { null }
+    if (!SelectionRequest.canVerify(previous, receipts)) {
+        AlertDialog(
+            onDismissRequest = onExpired,
+            text = { Text(stringResource(R.string.selection_expired)) },
+            confirmButton = { TextButton(onClick = onExpired) { Text(stringResource(R.string.close)) } },
+        )
+        return null
+    }
     var submitted by remember { mutableStateOf(false) }
     LaunchedEffect(busy, failed, submitted) {
         if (!busy && failed) submitted = false
@@ -759,7 +781,7 @@ internal fun rememberSubmission(busy: Boolean, failed: Boolean): (String, List<S
             submitted = true
             // Score IDs are restricted to letters, digits and hyphens.
             val key = "$draft:${ids.joinToString(",")}:$destination"
-            UUID.nameUUIDFromBytes(key.toByteArray()).toString()
+            SelectionRequest(UUID.nameUUIDFromBytes(key.toByteArray()).toString(), previous)
         }
     }
 }

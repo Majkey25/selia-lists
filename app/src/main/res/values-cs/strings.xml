@@ -55,6 +55,7 @@
     <string name="no_scores_in_setlist">V tomto setlistu nejsou žádná PDF</string>
     <string name="choose_pdfs">Vyberte PDF z knihovny.</string>
     <string name="import_first">Nejprve importujte PDF na záložce PDF.</string>
+    <string name="selection_expired">U tohoto staršího výběru už nelze ověřit, zda se uložil. Před dalším přidáním skladeb zkontrolujte setlist.</string>
     <string name="action_failed">Akci se nepodařilo dokončit.</string>
     <string name="backup_needs_update">Tato záloha používá novější formát. Aktualizujte CodaCue a zkuste to znovu.</string>
     <string name="annotation_limit_reached">Tato změna překračuje limit složitosti anotací. Dosavadní anotace zůstaly zachovány.</string>

@@ -37,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -55,7 +56,9 @@ import cz.teply.sheetset.data.MAX_LABEL_LENGTH
 import cz.teply.sheetset.data.MAX_LABELS
 import cz.teply.sheetset.data.MAX_TITLE_LENGTH
 import cz.teply.sheetset.data.Score
+import cz.teply.sheetset.data.SelectionRequest
 import cz.teply.sheetset.data.Setlist
+import java.util.UUID
 
 private val scoreSortOptions = listOf(
     SortOption(LibrarySort.TITLE, R.string.sort_title, R.drawable.ic_alphabetical_24),
@@ -83,8 +86,8 @@ fun LibraryScreen(
     selectionReceipts: List<String> = emptyList(),
     failedSelection: String? = null,
     onSelectionChange: (Boolean) -> Unit = {},
-    onAddToSetlist: (String, List<String>, String) -> Unit = { _, _, _ -> },
-    onCreateWithScores: (String, List<String>, String) -> Unit = { _, _, _ -> },
+    onAddToSetlist: (String, List<String>, SelectionRequest) -> Unit = { _, _, _ -> },
+    onCreateWithScores: (String, List<String>, SelectionRequest) -> Unit = { _, _, _ -> },
     emptyActions: @Composable () -> Unit = {},
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -102,7 +105,7 @@ fun LibraryScreen(
         scores.maxByOrNull(Score::lastViewedAtEpochMs)?.takeIf { it.lastViewedAtEpochMs > 0 }
     }
     var selecting by rememberSaveable { mutableStateOf(false) }
-    var choosing by rememberSaveable { mutableStateOf(false) }
+    var destinationDraft by rememberSaveable { mutableStateOf<String?>(null) }
     var reviewOrder by rememberSaveable { mutableStateOf(false) }
     var pendingSave by rememberSaveable { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
@@ -110,13 +113,13 @@ fun LibraryScreen(
     fun cancelSelection() {
         pendingSave = null
         reviewOrder = false
-        choosing = false
+        destinationDraft = null
         selecting = false
         selection.clear()
     }
     LaunchedEffect(selectionReceipts, pendingSave, selection.isEmpty()) {
         if (selection.isEmpty()) {
-            choosing = false
+            destinationDraft = null
             reviewOrder = false
         }
         if (pendingSave in selectionReceipts) cancelSelection()
@@ -183,7 +186,7 @@ fun LibraryScreen(
                     Button(
                         modifier = Modifier.weight(1f),
                         enabled = selection.isNotEmpty() && !busy,
-                        onClick = { choosing = true },
+                        onClick = { destinationDraft = UUID.randomUUID().toString() },
                     ) {
                         Text(stringResource(R.string.add_to_setlist_count, selection.size))
                     }
@@ -285,30 +288,34 @@ fun LibraryScreen(
             Button(
                 enabled = !busy && selection.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
-                onClick = { reviewOrder = false; choosing = true },
+                onClick = { reviewOrder = false; destinationDraft = UUID.randomUUID().toString() },
             ) {
                 Text(stringResource(R.string.add_to_setlist))
             }
         }
     }
-    if (choosing && selection.isNotEmpty()) {
+    val draft = destinationDraft
+    if (draft != null && selection.isNotEmpty() && pendingSave !in selectionReceipts) key(draft) {
         val failed = pendingSave != null && pendingSave == failedSelection
-        val claim = rememberSubmission(busy, failed)
-        fun submit(destination: String, create: Boolean, save: (String, List<String>, String) -> Unit) {
-            if (!choosing || selection.isEmpty()) return
-            val requestId = claim(if (create) "new:$destination" else "append:$destination", selection) ?: return
-            pendingSave = requestId
-            save(destination, selection.toList(), requestId)
+        val dismiss = { destinationDraft = null; pendingSave = null }
+        val claim = rememberSubmission(draft, busy, failed, selectionReceipts, ::cancelSelection)
+        if (claim != null) {
+            fun submit(destination: String, create: Boolean, save: (String, List<String>, SelectionRequest) -> Unit) {
+                if (draft != destinationDraft || selection.isEmpty()) return
+                val request = claim(if (create) "new:$destination" else "append:$destination", selection) ?: return
+                pendingSave = request.id
+                save(destination, selection.toList(), request)
+            }
+            SetlistDestinationDialog(
+                setlists = setlists,
+                selected = selection.toSet(),
+                busy = busy,
+                failed = failed,
+                onDismiss = dismiss,
+                onChoose = { submit(it.id, false, onAddToSetlist) },
+                onCreate = { submit(it, true, onCreateWithScores) },
+            )
         }
-        SetlistDestinationDialog(
-            setlists = setlists,
-            selected = selection.toSet(),
-            busy = busy,
-            failed = failed,
-            onDismiss = { choosing = false; pendingSave = null },
-            onChoose = { submit(it.id, false, onAddToSetlist) },
-            onCreate = { submit(it, true, onCreateWithScores) },
-        )
     }
     fun scoreById(id: String?) = if (id == null) null else scores.firstOrNull { it.id == id }
     scoreById(bookmarkScoreId)?.let { score ->

@@ -395,7 +395,7 @@ class SheetSetFlowTest {
                             state = state.copy(
                                 catalog = scoreIds.fold(state.catalog) { catalog, scoreId ->
                                     catalog.addScoreToSetlist(setlistId, scoreId)
-                                }.recordSelection(request),
+                                }.recordSelection(request.id),
                             )
                         },
                     ),

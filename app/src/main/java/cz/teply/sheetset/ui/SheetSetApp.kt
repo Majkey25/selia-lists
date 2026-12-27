@@ -65,6 +65,7 @@ import cz.teply.sheetset.R
 import cz.teply.sheetset.data.BACKUP_FILE_BASENAME
 import cz.teply.sheetset.data.MAX_TITLE_LENGTH
 import cz.teply.sheetset.data.Score
+import cz.teply.sheetset.data.SelectionRequest
 import cz.teply.sheetset.data.Setlist
 import cz.teply.sheetset.pdf.DocumentAnnotations
 import cz.teply.sheetset.settings.AppSettings
@@ -79,8 +80,8 @@ data class SheetSetActions(
     val importPhotos: (List<Uri>, java.io.File?) -> Unit = { _, _ -> },
     val importScan: (Uri) -> Unit = {},
     val createSetlist: (String) -> Unit = {},
-    val createSetlistWithScores: (String, List<String>, String) -> Unit = { _, _, _ -> },
-    val appendSelection: (String, List<String>, String) -> Unit = { _, _, _ -> },
+    val createSetlistWithScores: (String, List<String>, SelectionRequest) -> Unit = { _, _, _ -> },
+    val appendSelection: (String, List<String>, SelectionRequest) -> Unit = { _, _, _ -> },
     val setlistSaves: Flow<Setlist> = emptyFlow(),
     val openScore: (Score, List<String>) -> Unit = { _, _ -> },
     val scorePreview: suspend (Score, Int, Boolean) -> android.graphics.Bitmap? = { _, _, _ -> null },

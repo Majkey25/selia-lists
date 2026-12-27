@@ -55,6 +55,7 @@
     <string name="no_scores_in_setlist">Keine PDFs in dieser Setlist</string>
     <string name="choose_pdfs">Wähle PDFs aus deiner Bibliothek.</string>
     <string name="import_first">Importiere zuerst PDFs im PDF-Tab.</string>
+    <string name="selection_expired">Bei dieser älteren Auswahl lässt sich nicht mehr prüfen, ob sie gespeichert wurde. Prüfe die Setliste, bevor du die Stücke erneut hinzufügst.</string>
     <string name="action_failed">Die Aktion konnte nicht abgeschlossen werden.</string>
     <string name="backup_needs_update">Diese Sicherung verwendet ein neueres Format. Aktualisieren Sie CodaCue und versuchen Sie es erneut.</string>
     <string name="annotation_limit_reached">Diese Änderung überschreitet die Grenze für die Komplexität der Anmerkungen. Vorhandene Anmerkungen bleiben erhalten.</string>
