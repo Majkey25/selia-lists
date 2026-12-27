@@ -96,14 +96,20 @@ data class Setlist(
     }
 }
 
+private const val RECEIPT_LIMIT = 32
+
 data class LibraryCatalog(
     val scores: List<Score> = emptyList(),
     val setlists: List<Setlist> = emptyList(),
-    // Stored in the same atomic write as the scores, so a restored draft can see its receipt.
-    val lastSelectionId: String? = null,
+    // Persist these with the scores. Another window may save between a write and its retry.
+    val selectionReceipts: List<String> = emptyList(),
 ) {
+    fun recordSelection(id: String?): LibraryCatalog =
+        if (id == null || id in selectionReceipts) this else copy(selectionReceipts = (selectionReceipts + id).takeLast(RECEIPT_LIMIT))
+
     init {
-        require(lastSelectionId == null || (lastSelectionId.length <= 64 && lastSelectionId.matches(ID_PATTERN)))
+        require(selectionReceipts.size <= RECEIPT_LIMIT)
+        require(selectionReceipts.all { it.length <= 64 && it.matches(ID_PATTERN) })
         require(setlists.sumOf { it.scoreIds.size.toLong() } <= MAX_CATALOG_SETLIST_ENTRIES) {
             "Library has too many setlist entries"
         }
@@ -284,7 +290,7 @@ object CatalogJson {
 
     fun encode(catalog: LibraryCatalog): String = JSONObject()
         .put("version", VERSION)
-        .put("lastSelectionId", catalog.lastSelectionId)
+        .put("selectionReceipts", JSONArray(catalog.selectionReceipts))
         .put(
             "scores",
             JSONArray().apply {
@@ -368,8 +374,16 @@ object CatalogJson {
         require(setlists.all { setlist -> setlist.scoreIds.all(scoreIds::contains) }) {
             "Setlist references a missing score"
         }
-        val receipt = if (root.isNull("lastSelectionId")) null else root.getString("lastSelectionId")
-        return LibraryCatalog(scores, setlists, receipt)
+        val receipts = when {
+            !root.isNull("selectionReceipts") -> {
+                val ids = root.getJSONArray("selectionReceipts")
+                require(ids.length() <= RECEIPT_LIMIT)
+                List(ids.length(), ids::getString)
+            }
+            !root.isNull("lastSelectionId") -> listOf(root.getString("lastSelectionId"))
+            else -> emptyList()
+        }
+        return LibraryCatalog(scores, setlists, receipts)
     }
 
     private fun JSONObject.toScore(version: Int): Score {

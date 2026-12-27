@@ -202,7 +202,7 @@ private fun BoxScope.SheetSetContent(
             scores = state.catalog.scores,
             actions = actions,
             busy = state.loading,
-            savedSelectionId = state.savedSelectionId,
+            selectionReceipts = state.catalog.selectionReceipts,
             saveError = state.error != null,
             onBack = { activeSetlistId = null },
         )
@@ -298,7 +298,7 @@ private fun BoxScope.SheetSetContent(
                                 busy = state.loading,
                                 handleSelectionBack = drawerState.currentValue == DrawerValue.Closed &&
                                     drawerState.targetValue == DrawerValue.Closed,
-                                savedSelectionId = state.savedSelectionId,
+                                selectionReceipts = state.catalog.selectionReceipts,
                                 saveError = state.error != null,
                                 onAddToSetlist = actions.appendSelection,
                                 onCreateWithScores = actions.createSetlistWithScores,
@@ -344,7 +344,7 @@ private fun BoxScope.SheetSetContent(
                             scores = state.catalog.scores,
                             actions = actions,
                             busy = state.loading,
-                            savedSelectionId = state.savedSelectionId,
+                            selectionReceipts = state.catalog.selectionReceipts,
                             saveError = state.error != null,
                             onBack = { activeSetlistId = null },
                             modifier = Modifier.weight(1f),

@@ -138,7 +138,7 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
     }
 
     private suspend fun selectionSaved(requestId: String, setlist: Setlist) {
-        mutableState.update { it.copy(savedSelectionId = requestId) }
+        mutableState.update { it.copy(catalog = it.catalog.recordSelection(requestId)) }
         savedSetlists.emit(setlist)
     }
 
@@ -434,7 +434,6 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
                     mutableState.update {
                         it.copy(
                             catalog = catalog,
-                            savedSelectionId = catalog.lastSelectionId,
                             reader = null,
                             loading = false,
                             settings = metadata?.settings ?: it.settings,
@@ -489,7 +488,6 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
                         })
                         it.copy(
                             catalog = updatedCatalog,
-                            savedSelectionId = updatedCatalog.lastSelectionId,
                             reader = it.reader?.refreshed(updatedCatalog),
                             loading = restoringBackup,
                             ready = true,

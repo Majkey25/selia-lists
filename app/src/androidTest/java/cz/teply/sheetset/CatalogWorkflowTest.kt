@@ -120,6 +120,7 @@ class CatalogWorkflowTest {
 
     @Test
     fun phoneReordersHiddenMatchesAndKeepsNameAfterFailure() {
+        val attempts = mutableListOf<String>()
         val failed = mutableStateOf(false)
         val searching = mutableStateOf(false)
         var saved: Pair<String, List<String>>? = null
@@ -136,7 +137,10 @@ class CatalogWorkflowTest {
                     searching = searching.value,
                     onSearchingChange = { searching.value = it },
                     saveError = failed.value,
-                    onCreateWithScores = { name, ids, _ -> saved = name to ids },
+                    onCreateWithScores = { name, ids, id ->
+                        attempts += id
+                        saved = name to ids
+                    },
                 )
             }
         }
@@ -158,7 +162,11 @@ class CatalogWorkflowTest {
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("Encore").assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.save)).performClick()
-        compose.runOnIdle { assertEquals("Encore" to listOf(first.id, second.id), saved) }
+        compose.runOnIdle {
+            assertEquals("Encore" to listOf(first.id, second.id), saved)
+            assertEquals(2, attempts.size)
+            assertEquals(attempts.first(), attempts.last())
+        }
     }
 
     @Test
@@ -174,8 +182,11 @@ class CatalogWorkflowTest {
             SheetSetTheme {
                 SheetSetApp(
                     LibraryUiState(
-                        catalog = LibraryCatalog(listOf(first, recent), listOf(setlist)),
-                        savedSelectionId = savedId.value,
+                        catalog = LibraryCatalog(
+                            listOf(first, recent),
+                            listOf(setlist),
+                            listOfNotNull(savedId.value, "other-window"),
+                        ),
                     ),
                     SheetSetActions(
                         openScore = { score, _ -> opened = score },
@@ -250,7 +261,7 @@ class CatalogWorkflowTest {
                         added = ids
                         requestId = request
                     }),
-                    savedSelectionId = savedId.value,
+                    selectionReceipts = listOfNotNull(savedId.value, "other-window"),
                     saveError = failed.value,
                     busy = false,
                     onBack = {},

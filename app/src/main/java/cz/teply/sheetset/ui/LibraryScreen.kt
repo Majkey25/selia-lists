@@ -80,7 +80,7 @@ fun LibraryScreen(
     handleSelectionBack: Boolean = true,
     expanded: Boolean = false,
     preview: suspend (Score, Int, Boolean) -> Bitmap? = { _, _, _ -> null },
-    savedSelectionId: String? = null,
+    selectionReceipts: List<String> = emptyList(),
     saveError: Boolean = false,
     onAddToSetlist: (String, List<String>, String) -> Unit = { _, _, _ -> },
     onCreateWithScores: (String, List<String>, String) -> Unit = { _, _, _ -> },
@@ -113,12 +113,12 @@ fun LibraryScreen(
         selecting = false
         selection.clear()
     }
-    LaunchedEffect(savedSelectionId, selection.isEmpty()) {
+    LaunchedEffect(selectionReceipts, pendingSave, selection.isEmpty()) {
         if (selection.isEmpty()) {
             choosing = false
             reviewOrder = false
         }
-        if (savedSelectionId != null && savedSelectionId == pendingSave) cancelSelection()
+        if (pendingSave in selectionReceipts) cancelSelection()
     }
     BackHandler(enabled = selecting && !searching && handleSelectionBack) { cancelSelection() }
 
@@ -289,9 +289,9 @@ fun LibraryScreen(
     }
     if (choosing && selection.isNotEmpty()) {
         val claim = rememberSubmission(busy, saveError)
-        fun submit(destination: String, save: (String, List<String>, String) -> Unit) {
+        fun submit(destination: String, create: Boolean, save: (String, List<String>, String) -> Unit) {
             if (!choosing || selection.isEmpty()) return
-            val requestId = claim() ?: return
+            val requestId = claim(if (create) "new:$destination" else "append:$destination", selection) ?: return
             pendingSave = requestId
             save(destination, selection.toList(), requestId)
         }
@@ -301,8 +301,8 @@ fun LibraryScreen(
             busy = busy,
             failed = saveError && pendingSave != null,
             onDismiss = { choosing = false; pendingSave = null },
-            onChoose = { submit(it.id, onAddToSetlist) },
-            onCreate = { submit(it, onCreateWithScores) },
+            onChoose = { submit(it.id, false, onAddToSetlist) },
+            onCreate = { submit(it, true, onCreateWithScores) },
         )
     }
     fun scoreById(id: String?) = if (id == null) null else scores.firstOrNull { it.id == id }

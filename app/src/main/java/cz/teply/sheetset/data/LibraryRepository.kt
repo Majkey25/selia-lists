@@ -123,7 +123,7 @@ class LibraryRepository(private val root: File) {
         return updateCatalog { catalog ->
             if (requestId != null && catalog.setlists.any { it.id == id }) catalog
             else catalog.createSetlist(name, id).addScoresToSetlist(id, scoreIds)
-                .copy(lastSelectionId = requestId ?: catalog.lastSelectionId)
+                .recordSelection(requestId)
         }.setlists.first { it.id == id }
     }
 
@@ -178,9 +178,9 @@ class LibraryRepository(private val root: File) {
     ): Setlist? {
         if (scoreIds.isEmpty()) return null
         return updateCatalog { catalog ->
-            if (requestId != null && requestId == catalog.lastSelectionId) catalog
+            if (requestId != null && requestId in catalog.selectionReceipts) catalog
             else catalog.addScoresToSetlist(setlistId, scoreIds)
-                .copy(lastSelectionId = requestId ?: catalog.lastSelectionId)
+                .recordSelection(requestId)
         }.setlists.first { it.id == setlistId }
     }
 

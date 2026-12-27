@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -233,13 +234,13 @@ fun SetlistDetail(
     modifier: Modifier = Modifier,
     embedded: Boolean = false,
     handleEditingBack: Boolean = true,
-    savedSelectionId: String? = null,
+    selectionReceipts: List<String> = emptyList(),
     saveError: Boolean = false,
 ) {
     var addDialog by rememberSaveable(setlist.id) { mutableStateOf(false) }
     var pendingAdd by rememberSaveable(setlist.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(savedSelectionId) {
-        if (savedSelectionId != null && pendingAdd == savedSelectionId) {
+    LaunchedEffect(selectionReceipts, pendingAdd) {
+        if (pendingAdd in selectionReceipts) {
             addDialog = false
             pendingAdd = null
         }
@@ -478,7 +479,7 @@ fun SetlistDetail(
             failed = saveError && pendingAdd != null,
             onDismiss = { addDialog = false; pendingAdd = null },
             onAdd = { selected ->
-                val requestId = claim() ?: return@AddScoresDialog
+                val requestId = claim(setlist.id, selected) ?: return@AddScoresDialog
                 pendingAdd = requestId
                 actions.appendSelection(setlist.id, selected, requestId)
             },
@@ -729,8 +730,10 @@ internal fun ScoreSelectionList(
                     )
                 }
                 if (position != null) {
+                    val order = stringResource(R.string.score_order)
                     Text(
                         position.toString(),
+                        modifier = Modifier.semantics { stateDescription = "$order $position" },
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -741,17 +744,21 @@ internal fun ScoreSelectionList(
 }
 
 // A second tap can reach the same dialog before the busy state is drawn.
-// Only the request ID survives recreation. The view model owns the running write.
+// The same draft, destination and ordered scores must identify the same write after a retry.
+// Reopening a dismissed dialog creates a new draft, so a deliberate encore still works.
 @Composable
-internal fun rememberSubmission(busy: Boolean, failed: Boolean): () -> String? {
+internal fun rememberSubmission(busy: Boolean, failed: Boolean): (String, List<String>) -> String? {
+    val draft = rememberSaveable { UUID.randomUUID().toString() }
     var submitted by remember { mutableStateOf(false) }
     LaunchedEffect(busy, failed, submitted) {
         if (!busy && failed) submitted = false
     }
-    return {
+    return { destination, ids ->
         if (busy || submitted) null else {
             submitted = true
-            UUID.randomUUID().toString()
+            // Score IDs are restricted to letters, digits and hyphens.
+            val key = "$draft:${ids.joinToString(",")}:$destination"
+            UUID.nameUUIDFromBytes(key.toByteArray()).toString()
         }
     }
 }

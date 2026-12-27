@@ -119,9 +119,14 @@ class LibraryRepositoryTest {
         val repeated = listOf(first.id, first.id)
         repository.addScoresToSetlist(created.id, repeated, "append-1")
         val reopened = LibraryRepository(root)
-        assertEquals("append-1", reopened.load().lastSelectionId)
+        assertEquals("append-1", reopened.load().selectionReceipts.last())
         assertEquals(order + repeated, reopened.addScoresToSetlist(created.id, repeated, "append-1")?.scoreIds)
-        assertEquals(order + repeated + repeated, reopened.addScoresToSetlist(created.id, repeated, "append-2")?.scoreIds)
+        val saved = order + repeated + repeated
+        assertEquals(saved, reopened.addScoresToSetlist(created.id, repeated, "append-2")?.scoreIds)
+        val restored = LibraryRepository(root)
+        assertEquals(saved, restored.addScoresToSetlist(created.id, repeated, "append-1")?.scoreIds)
+        assertEquals("append-2", restored.load().selectionReceipts.last())
+        assertEquals(saved + repeated, restored.addScoresToSetlist(created.id, repeated, "append-3")?.scoreIds)
     }
 
     @Test
