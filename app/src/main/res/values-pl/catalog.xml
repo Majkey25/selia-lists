@@ -4,4 +4,12 @@
     <string name="open_bookmarks">Zakładki w %1$s</string>
     <string name="score_search_hint">Wpisz tytuł, etykietę lub zakładkę.</string>
     <string name="setlist_search_hint">Wpisz nazwę lub etykietę.</string>
+    <string name="score_library">Nuty</string>
+    <string name="my_setlists">Moje setlisty</string>
+    <string name="resume_score">Kontynuuj · %1$s</string>
+    <string name="add_to_setlist">Dodaj do setlisty</string>
+    <string name="add_to_setlist_count">Dodaj do setlisty (%1$d)</string>
+    <string name="cancel_selection">Anuluj wybór</string>
+    <string name="added_to_setlist">Dodano do setlisty %1$s</string>
+    <string name="open_setlist">Otwórz</string>
 </resources>

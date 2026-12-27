@@ -3,6 +3,7 @@
 package cz.teply.sheetset.ui
 
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -29,7 +29,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.Button
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -61,6 +62,7 @@ enum class WindowLayout {
 
 @Composable
 fun SheetHeader(
+    @StringRes title: Int,
     actionLabel: Int,
     actionDescription: Int,
     @DrawableRes actionIcon: Int,
@@ -75,7 +77,7 @@ fun SheetHeader(
             Row(
                 modifier = Modifier.fillMaxWidth()
                     .statusBarsPadding()
-                    .height(64.dp)
+                    .sizeIn(minHeight = 64.dp)
                     .padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -91,9 +93,16 @@ fun SheetHeader(
                         modifier = Modifier.size(24.dp),
                     )
                 }
-                TextButton(
+                Text(
+                    stringResource(title),
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Button(
                     enabled = actionEnabled,
-                    modifier = Modifier.height(48.dp).semantics {
+                    modifier = Modifier.sizeIn(minHeight = 48.dp).semantics {
                         contentDescription = resolvedActionDescription
                     },
                     onClick = onAction,
@@ -180,16 +189,28 @@ fun ImportSourceSheet(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                 style = MaterialTheme.typography.headlineSmall,
             )
-            ImportOption(R.string.import_pdf, R.string.files_hint, R.drawable.ic_folder_open_24, onDismiss, onFiles)
-            ImportOption(
-                if (seliaScan) R.string.scan_with_scanit else R.string.scan_document,
-                R.string.scan_with_scanit_hint, R.drawable.ic_scan_document_24, onDismiss, onScan,
-            )
-            ImportOption(R.string.take_photo, R.string.camera_hint, R.drawable.ic_camera_24, onDismiss, onCamera)
-            ImportOption(R.string.from_gallery, R.string.gallery_hint, R.drawable.ic_gallery_24, onDismiss, onGallery)
+            ImportOptions(onFiles, onScan, onCamera, onGallery, seliaScan, onDismiss)
             Spacer(Modifier.navigationBarsPadding())
         }
     }
+}
+
+@Composable
+internal fun ImportOptions(
+    onFiles: () -> Unit,
+    onScan: () -> Unit,
+    onCamera: () -> Unit,
+    onGallery: () -> Unit,
+    seliaScan: Boolean,
+    onDismiss: () -> Unit = {},
+) {
+    ImportOption(R.string.import_pdf, R.string.files_hint, R.drawable.ic_folder_open_24, onDismiss, onFiles)
+    ImportOption(
+        if (seliaScan) R.string.scan_with_scanit else R.string.scan_document,
+        R.string.scan_with_scanit_hint, R.drawable.ic_scan_document_24, onDismiss, onScan,
+    )
+    ImportOption(R.string.take_photo, R.string.camera_hint, R.drawable.ic_camera_24, onDismiss, onCamera)
+    ImportOption(R.string.from_gallery, R.string.gallery_hint, R.drawable.ic_gallery_24, onDismiss, onGallery)
 }
 
 @Composable

@@ -4,4 +4,12 @@
     <string name="open_bookmarks">Lesezeichen für %1$s</string>
     <string name="score_search_hint">Suche nach Titel, Label oder Lesezeichen.</string>
     <string name="setlist_search_hint">Suche nach Name oder Label.</string>
+    <string name="score_library">Noten</string>
+    <string name="my_setlists">Meine Setlists</string>
+    <string name="resume_score">Weiterlesen · %1$s</string>
+    <string name="add_to_setlist">Zur Setlist hinzufügen</string>
+    <string name="add_to_setlist_count">Zur Setlist hinzufügen (%1$d)</string>
+    <string name="cancel_selection">Auswahl aufheben</string>
+    <string name="added_to_setlist">Zu %1$s hinzugefügt</string>
+    <string name="open_setlist">Öffnen</string>
 </resources>

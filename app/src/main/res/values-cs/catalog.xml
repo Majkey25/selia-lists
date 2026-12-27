@@ -4,4 +4,12 @@
     <string name="open_bookmarks">Záložky pro %1$s</string>
     <string name="score_search_hint">Zkus název, štítek nebo záložku.</string>
     <string name="setlist_search_hint">Zkus název nebo štítek.</string>
+    <string name="score_library">Noty</string>
+    <string name="my_setlists">Moje setlisty</string>
+    <string name="resume_score">Pokračovat · %1$s</string>
+    <string name="add_to_setlist">Přidat do setlistu</string>
+    <string name="add_to_setlist_count">Přidat do setlistu (%1$d)</string>
+    <string name="cancel_selection">Zrušit výběr</string>
+    <string name="added_to_setlist">Přidáno do setlistu %1$s</string>
+    <string name="open_setlist">Otevřít</string>
 </resources>

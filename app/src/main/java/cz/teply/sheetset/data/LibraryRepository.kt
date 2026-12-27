@@ -114,9 +114,11 @@ class LibraryRepository(private val root: File) {
         null
     }
 
-    suspend fun createSetlist(name: String): Setlist {
+    suspend fun createSetlist(name: String, scoreIds: List<String> = emptyList()): Setlist {
         val id = UUID.randomUUID().toString()
-        return updateCatalog { it.createSetlist(name, id) }.setlists.first { it.id == id }
+        return updateCatalog {
+            it.createSetlist(name, id).addScoresToSetlist(id, scoreIds)
+        }.setlists.first { it.id == id }
     }
 
     suspend fun renameScore(scoreId: String, title: String) {
@@ -163,9 +165,9 @@ class LibraryRepository(private val root: File) {
     suspend fun addScoreToSetlist(setlistId: String, scoreId: String) =
         addScoresToSetlist(setlistId, listOf(scoreId))
 
-    suspend fun addScoresToSetlist(setlistId: String, scoreIds: List<String>) {
-        if (scoreIds.isEmpty()) return
-        updateCatalog { it.addScoresToSetlist(setlistId, scoreIds) }
+    suspend fun addScoresToSetlist(setlistId: String, scoreIds: List<String>): Setlist? {
+        if (scoreIds.isEmpty()) return null
+        return updateCatalog { it.addScoresToSetlist(setlistId, scoreIds) }.setlists.first { it.id == setlistId }
     }
 
     suspend fun removeScoreFromSetlist(displayed: Setlist, index: Int) {

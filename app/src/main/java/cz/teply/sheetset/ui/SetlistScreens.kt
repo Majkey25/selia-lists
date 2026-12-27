@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
@@ -140,11 +142,7 @@ fun SetlistsScreen(
     }
     val ordered = remember(setlists, sort, direction) { sortSetlists(setlists, sort, direction) }
     val visibleSetlists = remember(ordered, query) {
-        val needle = query.trim()
-        if (needle.isEmpty()) ordered else ordered.filter { setlist ->
-            setlist.name.contains(needle, ignoreCase = true) ||
-                setlist.labels.any { it.contains(needle, ignoreCase = true) }
-        }
+        if (query.isBlank()) ordered else ordered.filter { it.matchesQuery(query) }
     }
     Column(modifier.fillMaxSize()) {
         CatalogToolbar(
@@ -173,9 +171,9 @@ fun SetlistsScreen(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 20.dp),
             ) {
-                itemsIndexed(visibleSetlists, key = { _, setlist -> setlist.id }) { index, setlist ->
+                itemsIndexed(visibleSetlists, key = { _, setlist -> setlist.id }) { _, setlist ->
                     CatalogRow(
-                        index = index,
+                        icon = R.drawable.ic_setlist_24,
                         title = setlist.name,
                         detail = pluralStringResource(R.plurals.score_count, setlist.scoreIds.size, setlist.scoreIds.size),
                         labels = setlist.labels,
@@ -614,20 +612,12 @@ private fun AddScoresDialog(
     onDismiss: () -> Unit,
     onAdd: (List<String>) -> Unit,
 ) {
-    val selected = rememberSaveable(
-        saver = listSaver<SnapshotStateList<String>, String>(
-            save = { it.toList() },
-            restore = { it.toMutableStateList() },
-        ),
-    ) { mutableStateListOf<String>() }
+    val selected = rememberScoreSelection(scores)
     var query by rememberSaveable { mutableStateOf("") }
     val matches = remember(scores, query) {
         val needle = query.trim()
         if (needle.isEmpty()) scores else scores.filter { it.matchesTitleOrLabel(needle) }
     }
-    val scoreIds = remember(scores) { scores.mapTo(mutableSetOf(), Score::id) }
-    val currentSelection = selected.filter(scoreIds::contains)
-    val order = currentSelection.withIndex().associate { it.value to it.index + 1 }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.add_pdfs)) },
@@ -640,45 +630,138 @@ private fun AddScoresDialog(
                     if (matches.isEmpty()) {
                         Text(stringResource(R.string.no_search_results))
                     } else {
-                        LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                            itemsIndexed(matches, key = { _, score -> score.id }) { _, score ->
-                                val position = order[score.id]
-                                Row(
-                                    Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
-                                        value = position != null,
-                                        role = Role.Checkbox,
-                                        onValueChange = { checked ->
-                                            if (checked) {
-                                                if (score.id !in selected) selected.add(score.id)
-                                            } else selected.remove(score.id)
-                                        },
-                                    ).padding(vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Checkbox(checked = position != null, onCheckedChange = null)
-                                    Text(score.title, modifier = Modifier.weight(1f))
-                                    if (position != null) {
-                                        Text(
-                                            position.toString(),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        ScoreSelectionList(matches, selected, Modifier.heightIn(max = 400.dp))
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(enabled = currentSelection.isNotEmpty(), onClick = { onAdd(currentSelection) }) {
+            TextButton(enabled = selected.isNotEmpty(), onClick = { onAdd(selected.toList()) }) {
                 Text(stringResource(R.string.add))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
+    )
+}
+
+@Composable
+internal fun rememberScoreSelection(scores: List<Score>): SnapshotStateList<String> {
+    val selected = rememberSaveable(
+        saver = listSaver<SnapshotStateList<String>, String>(
+            save = { it.toList() },
+            restore = { it.toMutableStateList() },
+        ),
+    ) { mutableStateListOf<String>() }
+    LaunchedEffect(scores) {
+        if (selected.isNotEmpty()) selected.retainAll(scores.mapTo(hashSetOf(), Score::id))
+    }
+    return selected
+}
+
+@Composable
+internal fun ScoreSelectionList(
+    matches: List<Score>,
+    selected: SnapshotStateList<String>,
+    modifier: Modifier,
+    state: LazyListState = rememberLazyListState(),
+    enabled: Boolean = true,
+) {
+    val order = selected.withIndex().associate { it.value to it.index + 1 }
+    LazyColumn(modifier, state = state) {
+        items(matches, key = { "score-${it.id}" }) { score ->
+            val position = order[score.id]
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                    value = position != null,
+                    enabled = enabled,
+                    role = Role.Checkbox,
+                    onValueChange = { checked ->
+                        if (checked) {
+                            if (score.id !in selected) selected.add(score.id)
+                        } else selected.remove(score.id)
+                    },
+                ).padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Checkbox(checked = position != null, onCheckedChange = null)
+                Column(Modifier.weight(1f)) {
+                    Text(score.title, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        score.labels.joinToString(" · ").ifEmpty {
+                            pluralStringResource(R.plurals.page_count, score.pageCount, score.pageCount)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (position != null) {
+                    Text(
+                        position.toString(),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SetlistDestinationDialog(
+    setlists: List<Setlist>,
+    onDismiss: () -> Unit,
+    onChoose: (Setlist) -> Unit,
+    onCreate: (String) -> Unit,
+) {
+    var creating by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    if (creating || setlists.isEmpty()) {
+        NameDialog(
+            title = stringResource(R.string.new_setlist),
+            label = stringResource(R.string.setlist_name),
+            initialValue = "",
+            onDismiss = { if (setlists.isEmpty()) onDismiss() else creating = false },
+            onSave = onCreate,
+        )
+        return
+    }
+    val matches = remember(setlists, query) {
+        sortSetlists(setlists, SetlistSort.TITLE, SortDirection.ASCENDING).filter { it.matchesQuery(query) }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.add_to_setlist)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (setlists.size > 5 || query.isNotEmpty()) {
+                    CatalogSearchField(query, { query = it }, R.string.search_setlists, Modifier.fillMaxWidth())
+                }
+                if (matches.isEmpty()) Text(stringResource(R.string.no_search_results))
+                LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                    items(matches, key = Setlist::id) { setlist ->
+                        Column(
+                            Modifier.fillMaxWidth().clickable(role = Role.Button) { onChoose(setlist) }
+                                .heightIn(min = 56.dp).padding(vertical = 8.dp),
+                        ) {
+                            Text(setlist.name, style = MaterialTheme.typography.titleMedium)
+                            val count = setlist.scoreIds.size
+                            Text(
+                                (listOf(pluralStringResource(R.plurals.score_count, count, count)) + setlist.labels)
+                                    .joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { creating = true }) { Text(stringResource(R.string.new_setlist)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }

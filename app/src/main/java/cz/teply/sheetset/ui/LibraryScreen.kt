@@ -1,5 +1,6 @@
 package cz.teply.sheetset.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,14 +16,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -46,6 +49,8 @@ import cz.teply.sheetset.data.MAX_LABEL_LENGTH
 import cz.teply.sheetset.data.MAX_LABELS
 import cz.teply.sheetset.data.MAX_TITLE_LENGTH
 import cz.teply.sheetset.data.Score
+import cz.teply.sheetset.data.Setlist
+import java.util.UUID
 
 private val scoreSortOptions = listOf(
     SortOption(LibrarySort.TITLE, R.string.sort_title, R.drawable.ic_alphabetical_24),
@@ -64,6 +69,13 @@ fun LibraryScreen(
     searching: Boolean,
     onSearchingChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    setlists: List<Setlist> = emptyList(),
+    busy: Boolean = false,
+    handleSelectionBack: Boolean = true,
+    savedSelectionId: String? = null,
+    onAddToSetlist: (String, List<String>, String) -> Unit = { _, _, _ -> },
+    onCreateWithScores: (String, List<String>, String) -> Unit = { _, _, _ -> },
+    emptyActions: @Composable () -> Unit = {},
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var bookmarkScoreId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -76,6 +88,32 @@ fun LibraryScreen(
     val ordered = remember(scores, sort, direction) { sortScores(scores, sort, direction) }
     val visibleResults = remember(ordered, query) { queryScores(ordered, query) }
     val visibleScoreIds = remember(visibleResults) { visibleResults.map { it.score.id }.distinct() }
+    val recent = remember(scores) {
+        scores.maxByOrNull(Score::lastViewedAtEpochMs)?.takeIf { it.lastViewedAtEpochMs > 0 }
+    }
+    var selecting by rememberSaveable { mutableStateOf(false) }
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    var pendingSave by rememberSaveable { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
+    val selection = rememberScoreSelection(scores)
+    fun cancelSelection() {
+        pendingSave = null
+        choosing = false
+        selecting = false
+        selection.clear()
+    }
+    fun submit(destination: String, save: (String, List<String>, String) -> Unit) {
+        if (busy || !choosing || selection.isEmpty()) return
+        choosing = false
+        val requestId = UUID.randomUUID().toString()
+        pendingSave = requestId
+        save(destination, selection.toList(), requestId)
+    }
+    LaunchedEffect(savedSelectionId, selection.isEmpty()) {
+        if (selection.isEmpty()) choosing = false
+        if (savedSelectionId != null && savedSelectionId == pendingSave) cancelSelection()
+    }
+    BackHandler(enabled = selecting && !searching && handleSelectionBack) { cancelSelection() }
 
     LaunchedEffect(searching) {
         if (!searching) query = ""
@@ -86,6 +124,7 @@ fun LibraryScreen(
             R.string.no_pdfs,
             R.string.import_hint,
             modifier,
+            emptyActions,
         )
         return
     }
@@ -101,20 +140,63 @@ fun LibraryScreen(
             onSearchingChange = onSearchingChange,
             query = query,
             onQuery = { query = it },
+            onSelect = if (selecting) null else ({ selecting = true }),
         )
+        if (selecting) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                IconButton(onClick = ::cancelSelection) {
+                    Icon(painterResource(R.drawable.ic_close_24), stringResource(R.string.cancel_selection))
+                }
+                Button(
+                    modifier = Modifier.weight(1f),
+                    enabled = selection.isNotEmpty() && !busy,
+                    onClick = { choosing = true },
+                ) {
+                    Text(stringResource(R.string.add_to_setlist_count, selection.size))
+                }
+            }
+        }
         if (visibleResults.isEmpty()) {
             AppEmptyState(R.string.no_search_results, R.string.score_search_hint)
+        } else if (selecting) {
+            val matches = remember(visibleResults) { visibleResults.map { it.score }.distinctBy(Score::id) }
+            ScoreSelectionList(
+                matches, selection, Modifier.fillMaxSize().padding(horizontal = 20.dp),
+                state = listState, enabled = !busy,
+            )
         } else {
-            LazyColumn(contentPadding = PaddingValues(horizontal = 20.dp)) {
-                itemsIndexed(
+            LazyColumn(state = listState, contentPadding = PaddingValues(horizontal = 20.dp)) {
+                if (!searching && query.isEmpty() && recent != null) {
+                    item(key = "resume") {
+                        ListItem(
+                            modifier = Modifier.clickable { onOpen(recent, visibleScoreIds) },
+                            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                            leadingContent = { Icon(painterResource(R.drawable.ic_clock_24), null) },
+                            headlineContent = {
+                                Text(stringResource(R.string.resume_score, recent.title), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            },
+                            supportingContent = { Text(stringResource(R.string.pdf_page, recent.lastPageIndex + 1, recent.pageCount)) },
+                            trailingContent = { Icon(painterResource(R.drawable.ic_arrow_forward_24), null) },
+                        )
+                    }
+                }
+                items(
                     visibleResults,
-                    key = { _, result -> result.key },
-                ) { index, result ->
+                    key = { it.key },
+                ) { result ->
                     when (result) {
                         is LibraryResult.ScoreResult -> {
                             val score = result.score
                             CatalogRow(
-                                index = index,
+                                icon = R.drawable.ic_music_note_24,
+                                onSelect = {
+                                    selection.add(score.id)
+                                    selecting = true
+                                },
                                 title = score.title,
                                 detail = if (score.lastPageIndex > 0) {
                                     stringResource(R.string.pdf_page, score.lastPageIndex + 1, score.pageCount)
@@ -150,6 +232,14 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+    if (choosing && selection.isNotEmpty()) {
+        SetlistDestinationDialog(
+            setlists = setlists,
+            onDismiss = { choosing = false },
+            onChoose = { submit(it.id, onAddToSetlist) },
+            onCreate = { submit(it, onCreateWithScores) },
+        )
     }
     fun scoreById(id: String?) = if (id == null) null else scores.firstOrNull { it.id == id }
     scoreById(bookmarkScoreId)?.let { score ->
@@ -217,11 +307,12 @@ internal fun AppEmptyState(
     title: Int,
     message: Int,
     modifier: Modifier = Modifier,
+    actions: @Composable () -> Unit = {},
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
-            modifier = Modifier.widthIn(max = 320.dp).verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 40.dp),
+            modifier = Modifier.widthIn(max = 480.dp).verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -237,6 +328,7 @@ internal fun AppEmptyState(
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            actions()
         }
     }
 }

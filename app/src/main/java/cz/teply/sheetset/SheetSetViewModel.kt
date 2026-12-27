@@ -33,7 +33,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -65,6 +67,8 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
         LibraryUiState(loading = true, ready = false, settings = settingsStore.load()),
     )
     val state = mutableState.asStateFlow()
+    private val savedSetlists = MutableSharedFlow<Setlist>(extraBufferCapacity = 1)
+    val setlistSaves = savedSetlists.asSharedFlow()
 
     init {
         launchAction { }
@@ -123,6 +127,15 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
 
     fun createSetlist(name: String) = launchAction { repository.createSetlist(name) }
 
+    fun createSetlistWithScores(name: String, scoreIds: List<String>, requestId: String) = launchAction {
+        selectionSaved(requestId, repository.createSetlist(name, scoreIds))
+    }
+
+    private suspend fun selectionSaved(requestId: String, setlist: Setlist) {
+        mutableState.update { it.copy(savedSelectionId = requestId) }
+        savedSetlists.emit(setlist)
+    }
+
     fun renameScore(scoreId: String, title: String) = launchAction {
         repository.renameScore(scoreId, title)
     }
@@ -146,8 +159,9 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
         repository.updateSetlistLabels(setlistId, labels)
     }
 
-    fun addScores(setlistId: String, scoreIds: List<String>) = launchAction {
-        repository.addScoresToSetlist(setlistId, scoreIds)
+    fun addScores(setlistId: String, scoreIds: List<String>, requestId: String? = null) = launchAction {
+        val saved = repository.addScoresToSetlist(setlistId, scoreIds)
+        if (saved != null && requestId != null) selectionSaved(requestId, saved)
     }
 
     fun removeScore(displayed: Setlist, index: Int) = launchAction {

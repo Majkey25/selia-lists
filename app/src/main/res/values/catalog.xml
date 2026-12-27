@@ -4,4 +4,12 @@
     <string name="open_bookmarks">Bookmarks for %1$s</string>
     <string name="score_search_hint">Try a title, label or bookmark.</string>
     <string name="setlist_search_hint">Try a name or label.</string>
+    <string name="score_library">Scores</string>
+    <string name="my_setlists">My setlists</string>
+    <string name="resume_score">Continue · %1$s</string>
+    <string name="add_to_setlist">Add to setlist</string>
+    <string name="add_to_setlist_count">Add to setlist (%1$d)</string>
+    <string name="cancel_selection">Cancel selection</string>
+    <string name="added_to_setlist">Added to %1$s</string>
+    <string name="open_setlist">Open</string>
 </resources>

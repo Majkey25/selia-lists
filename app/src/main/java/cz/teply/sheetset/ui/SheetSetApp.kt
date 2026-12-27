@@ -31,6 +31,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -65,6 +68,9 @@ import cz.teply.sheetset.data.Setlist
 import cz.teply.sheetset.pdf.DocumentAnnotations
 import cz.teply.sheetset.settings.AppSettings
 import cz.teply.sheetset.settings.ReaderLayout
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 
 data class SheetSetActions(
@@ -72,6 +78,9 @@ data class SheetSetActions(
     val importPhotos: (List<Uri>, java.io.File?) -> Unit = { _, _ -> },
     val importScan: (Uri) -> Unit = {},
     val createSetlist: (String) -> Unit = {},
+    val createSetlistWithScores: (String, List<String>, String) -> Unit = { _, _, _ -> },
+    val appendSelection: (String, List<String>, String) -> Unit = { _, _, _ -> },
+    val setlistSaves: Flow<Setlist> = emptyFlow(),
     val openScore: (Score, List<String>) -> Unit = { _, _ -> },
     val openScoreAt: (Score, Int, List<String>) -> Unit = { _, _, _ -> },
     val openSetlistScore: (String, Int) -> Unit = { _, _ -> },
@@ -114,7 +123,7 @@ fun SheetSetApp(
     }
 
     Box(Modifier.fillMaxSize().imePadding()) {
-        SheetSetContent(state, actions, windowLayout)
+        SheetSetContent(state, actions, windowLayout, snackbarHost)
         SnackbarHost(
             hostState = snackbarHost,
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
@@ -127,6 +136,7 @@ private fun SheetSetContent(
     state: LibraryUiState,
     actions: SheetSetActions,
     windowLayout: WindowLayout,
+    snackbarHost: SnackbarHostState,
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var activeSetlistId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -153,6 +163,23 @@ private fun SheetSetContent(
         ActivityResultContracts.OpenDocument(),
     ) { uri -> pendingRestore = uri }
     val activeSetlist = state.catalog.setlists.firstOrNull { it.id == activeSetlistId }
+    val context = LocalContext.current
+    if (selectedTab == 0 && state.reader == null) {
+        LaunchedEffect(actions.setlistSaves) {
+            actions.setlistSaves.collectLatest { saved ->
+                val result = snackbarHost.showSnackbar(
+                    message = context.getString(R.string.added_to_setlist, saved.name),
+                    actionLabel = context.getString(R.string.open_setlist),
+                    duration = SnackbarDuration.Short,
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    activeSetlistId = saved.id
+                    librarySearching = false
+                    selectedTab = 1
+                }
+            }
+        }
+    }
     val closeCreateDialog = {
         setlistName = ""
         createSetlist = false
@@ -205,6 +232,7 @@ private fun SheetSetContent(
             topBar = {
                 Column {
                     SheetHeader(
+                        title = if (selectedTab == 0) R.string.score_library else R.string.my_setlists,
                         actionLabel = if (selectedTab == 0) R.string.add_score else R.string.create,
                         actionDescription = if (selectedTab == 0) R.string.add_score else R.string.create,
                         actionIcon = R.drawable.ic_add_24,
@@ -258,6 +286,24 @@ private fun SheetSetContent(
                         libraryState.SaveableStateProvider("library") {
                             LibraryScreen(
                                 scores = state.catalog.scores,
+                                setlists = state.catalog.setlists,
+                                busy = state.loading,
+                                handleSelectionBack = drawerState.currentValue == DrawerValue.Closed &&
+                                    drawerState.targetValue == DrawerValue.Closed,
+                                savedSelectionId = state.savedSelectionId,
+                                onAddToSetlist = actions.appendSelection,
+                                onCreateWithScores = actions.createSetlistWithScores,
+                                emptyActions = {
+                                    if (!importOptions && !state.loading) {
+                                        ImportOptions(
+                                            onFiles = { importLauncher.launch(arrayOf("application/pdf")) },
+                                            onScan = capture.scan,
+                                            onCamera = capture.camera,
+                                            onGallery = capture.gallery,
+                                            seliaScan = capture.seliaScan,
+                                        )
+                                    }
+                                },
                                 onOpen = actions.openScore,
                                 onOpenBookmark = actions.openScoreAt,
                                 onRename = actions.renameScore,

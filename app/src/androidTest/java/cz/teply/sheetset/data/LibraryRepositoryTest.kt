@@ -97,6 +97,23 @@ class LibraryRepositoryTest {
     }
 
     @Test
+    fun createFromSelectionPersistsInOrderOrLeavesNoPartialSetlist() = runBlocking {
+        val source = createPdf("valid.pdf", pages = 2)
+        val repository = LibraryRepository(root)
+        suspend fun importScore(name: String) = repository.importPdf(
+            PdfImport(name, "application/pdf", source.length(), source::inputStream),
+        )
+        val first = importScore("Intro.pdf")
+        val last = importScore("Encore.pdf")
+        val order = listOf(last.id, first.id)
+        val setlist = repository.createSetlist("Show", order)
+        assertEquals(order, setlist.scoreIds)
+        val result = runCatching { repository.createSetlist("Invalid", listOf(first.id, "absent")) }
+        assertTrue(result.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(listOf(setlist), LibraryRepository(root).load().setlists)
+    }
+
+    @Test
     fun validPdfIsImportedAndPersists() = runBlocking {
         val source = createPdf("valid.pdf", pages = 2)
         val repository = LibraryRepository(root)

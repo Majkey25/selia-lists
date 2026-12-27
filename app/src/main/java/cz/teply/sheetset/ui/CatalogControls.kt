@@ -3,6 +3,7 @@ package cz.teply.sheetset.ui
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -57,6 +57,7 @@ internal fun <T> CatalogToolbar(
     onSearchingChange: (Boolean) -> Unit,
     query: String,
     onQuery: (String) -> Unit,
+    onSelect: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     var focusOnOpen by remember { mutableStateOf(false) }
@@ -106,6 +107,9 @@ internal fun <T> CatalogToolbar(
                 }
             }
             val ascending = direction == SortDirection.ASCENDING
+            if (onSelect != null) {
+                TextButton(onClick = onSelect) { Text(stringResource(R.string.select)) }
+            }
             IconButton(
                 onClick = { onDirection(if (ascending) SortDirection.DESCENDING else SortDirection.ASCENDING) },
             ) {
@@ -148,7 +152,7 @@ internal fun CatalogSearchField(
 
 @Composable
 internal fun CatalogRow(
-    index: Int,
+    @DrawableRes icon: Int,
     title: String,
     detail: String,
     labels: List<String>,
@@ -159,17 +163,22 @@ internal fun CatalogRow(
     onRename: () -> Unit,
     onLabels: () -> Unit,
     onDelete: () -> Unit,
+    onSelect: (() -> Unit)? = null,
     shortcut: @Composable () -> Unit = {},
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 10.dp),
+        Modifier.fillMaxWidth().combinedClickable(
+            onClick = onOpen,
+            onLongClick = onSelect,
+            onLongClickLabel = if (onSelect != null) stringResource(R.string.select) else null,
+        ).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            (index + 1).toString().padStart(2, '0'),
-            modifier = Modifier.widthIn(min = 40.dp).padding(end = 8.dp),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Icon(
+            painterResource(icon),
+            contentDescription = null,
+            modifier = Modifier.padding(end = 16.dp),
+            tint = MaterialTheme.colorScheme.primary,
         )
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
