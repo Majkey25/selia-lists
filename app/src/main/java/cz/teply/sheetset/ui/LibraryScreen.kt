@@ -81,7 +81,8 @@ fun LibraryScreen(
     expanded: Boolean = false,
     preview: suspend (Score, Int, Boolean) -> Bitmap? = { _, _, _ -> null },
     selectionReceipts: List<String> = emptyList(),
-    saveError: Boolean = false,
+    failedSelection: String? = null,
+    onSelectionChange: (Boolean) -> Unit = {},
     onAddToSetlist: (String, List<String>, String) -> Unit = { _, _, _ -> },
     onCreateWithScores: (String, List<String>, String) -> Unit = { _, _, _ -> },
     emptyActions: @Composable () -> Unit = {},
@@ -126,6 +127,9 @@ fun LibraryScreen(
         if (!searching) query = ""
     }
 
+    LaunchedEffect(selecting, scores.isEmpty()) {
+        onSelectionChange(selecting && scores.isNotEmpty())
+    }
     if (scores.isEmpty()) {
         FirstScore(expanded, modifier, emptyActions)
         return
@@ -288,7 +292,8 @@ fun LibraryScreen(
         }
     }
     if (choosing && selection.isNotEmpty()) {
-        val claim = rememberSubmission(busy, saveError)
+        val failed = pendingSave != null && pendingSave == failedSelection
+        val claim = rememberSubmission(busy, failed)
         fun submit(destination: String, create: Boolean, save: (String, List<String>, String) -> Unit) {
             if (!choosing || selection.isEmpty()) return
             val requestId = claim(if (create) "new:$destination" else "append:$destination", selection) ?: return
@@ -299,7 +304,7 @@ fun LibraryScreen(
             setlists = setlists,
             selected = selection.toSet(),
             busy = busy,
-            failed = saveError && pendingSave != null,
+            failed = failed,
             onDismiss = { choosing = false; pendingSave = null },
             onChoose = { submit(it.id, false, onAddToSetlist) },
             onCreate = { submit(it, true, onCreateWithScores) },

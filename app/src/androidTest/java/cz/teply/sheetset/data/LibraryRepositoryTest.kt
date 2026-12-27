@@ -127,6 +127,10 @@ class LibraryRepositoryTest {
         assertEquals(saved, restored.addScoresToSetlist(created.id, repeated, "append-1")?.scoreIds)
         assertEquals("append-2", restored.load().selectionReceipts.last())
         assertEquals(saved + repeated, restored.addScoresToSetlist(created.id, repeated, "append-3")?.scoreIds)
+        restored.deleteSetlist(created.id)
+        val delayed = runCatching { restored.createSetlist("Encore", order, "create-1") }
+        assertTrue(delayed.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(listOf(setlist), restored.load().setlists)
     }
 
     @Test

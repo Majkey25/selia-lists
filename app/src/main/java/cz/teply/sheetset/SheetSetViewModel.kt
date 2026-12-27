@@ -133,9 +133,10 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
 
     fun createSetlist(name: String) = launchAction { repository.createSetlist(name) }
 
-    fun createSetlistWithScores(name: String, scoreIds: List<String>, requestId: String) = launchAction {
-        selectionSaved(requestId, repository.createSetlist(name, scoreIds, requestId))
-    }
+    fun createSetlistWithScores(name: String, scoreIds: List<String>, requestId: String) =
+        launchAction(selectionId = requestId) {
+            selectionSaved(requestId, repository.createSetlist(name, scoreIds, requestId))
+        }
 
     private suspend fun selectionSaved(requestId: String, setlist: Setlist) {
         mutableState.update { it.copy(catalog = it.catalog.recordSelection(requestId)) }
@@ -166,10 +167,11 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
         repository.updateSetlistLabels(setlistId, labels)
     }
 
-    fun addScores(setlistId: String, scoreIds: List<String>, requestId: String? = null) = launchAction {
-        val saved = repository.addScoresToSetlist(setlistId, scoreIds, requestId)
-        if (saved != null && requestId != null) selectionSaved(requestId, saved)
-    }
+    fun addScores(setlistId: String, scoreIds: List<String>, requestId: String? = null) =
+        launchAction(selectionId = requestId) {
+            val saved = repository.addScoresToSetlist(setlistId, scoreIds, requestId)
+            if (requestId != null) selectionSaved(requestId, requireNotNull(saved))
+        }
 
     fun removeScore(displayed: Setlist, index: Int) = launchAction {
         repository.removeScoreFromSetlist(displayed, index)
@@ -458,13 +460,20 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
 
     private fun launchAction(
         afterRestore: Boolean = false,
+        selectionId: String? = null,
         onFinished: () -> Unit = {},
         action: suspend () -> Unit,
     ) {
-        if (restoringBackup && !afterRestore) return
+        // A tap can reach the old dialog before the restore progress indicator is drawn.
+        if (restoringBackup && !afterRestore) {
+            if (selectionId != null) mutableState.update { it.copy(failedSelection = selectionId) }
+            return
+        }
         viewModelScope.launch {
             libraryMutationMutex.withLock {
-                mutableState.update { it.copy(loading = true, error = null) }
+                mutableState.update {
+                    it.copy(loading = true, error = null, failedSelection = it.failedSelection.takeUnless { id -> id == selectionId })
+                }
                 try {
                     val failed = try {
                         action()
@@ -492,13 +501,19 @@ class SheetSetViewModel(application: Application) : AndroidViewModel(application
                             loading = restoringBackup,
                             ready = true,
                             error = if (failed) R.string.action_failed else null,
+                            failedSelection = if (failed && selectionId != null) selectionId else it.failedSelection,
                         )
                     }
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
                     mutableState.update {
-                        it.copy(loading = restoringBackup, ready = true, error = R.string.action_failed)
+                        it.copy(
+                            loading = restoringBackup,
+                            ready = true,
+                            error = R.string.action_failed,
+                            failedSelection = selectionId ?: it.failedSelection,
+                        )
                     }
                 }
             }

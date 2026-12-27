@@ -122,8 +122,11 @@ class LibraryRepository(private val root: File) {
         val id = requestId ?: UUID.randomUUID().toString()
         return updateCatalog { catalog ->
             if (requestId != null && catalog.setlists.any { it.id == id }) catalog
-            else catalog.createSetlist(name, id).addScoresToSetlist(id, scoreIds)
-                .recordSelection(requestId)
+            else {
+                // A late retry must not recreate a setlist the user already deleted.
+                require(requestId == null || requestId !in catalog.selectionReceipts)
+                catalog.createSetlist(name, id).addScoresToSetlist(id, scoreIds).recordSelection(requestId)
+            }
         }.setlists.first { it.id == id }
     }
 

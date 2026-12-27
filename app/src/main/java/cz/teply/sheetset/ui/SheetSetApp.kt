@@ -139,6 +139,7 @@ private fun BoxScope.SheetSetContent(
     var activeSetlistId by rememberSaveable { mutableStateOf<String?>(null) }
     var createSetlist by rememberSaveable { mutableStateOf(false) }
     var librarySearching by rememberSaveable { mutableStateOf(false) }
+    var librarySelecting by rememberSaveable { mutableStateOf(false) }
     var importOptions by rememberSaveable { mutableStateOf(false) }
     var pendingRestore by rememberSaveable { mutableStateOf<Uri?>(null) }
     var setlistName by rememberSaveable { mutableStateOf("") }
@@ -203,7 +204,7 @@ private fun BoxScope.SheetSetContent(
             actions = actions,
             busy = state.loading,
             selectionReceipts = state.catalog.selectionReceipts,
-            saveError = state.error != null,
+            failedSelection = state.failedSelection,
             onBack = { activeSetlistId = null },
         )
     }
@@ -243,6 +244,7 @@ private fun BoxScope.SheetSetContent(
                         actionDescription = if (selectedTab == 0) R.string.add_score else R.string.create,
                         actionIcon = R.drawable.ic_add_24,
                         actionEnabled = state.ready && !state.loading,
+                        actionVisible = selectedTab != 0 || !librarySelecting,
                         onMenu = { scope.launch { drawerState.open() } },
                         onAction = {
                             if (selectedTab == 0) importOptions = true
@@ -299,7 +301,7 @@ private fun BoxScope.SheetSetContent(
                                 handleSelectionBack = drawerState.currentValue == DrawerValue.Closed &&
                                     drawerState.targetValue == DrawerValue.Closed,
                                 selectionReceipts = state.catalog.selectionReceipts,
-                                saveError = state.error != null,
+                                failedSelection = state.failedSelection,
                                 onAddToSetlist = actions.appendSelection,
                                 onCreateWithScores = actions.createSetlistWithScores,
                                 emptyActions = {
@@ -320,6 +322,7 @@ private fun BoxScope.SheetSetContent(
                                 onLabels = actions.updateScoreLabels,
                                 searching = librarySearching,
                                 onSearchingChange = { librarySearching = it },
+                                onSelectionChange = { librarySelecting = it },
                                 modifier = Modifier.widthIn(
                                     max = if (windowLayout == WindowLayout.EXPANDED) 1440.dp else 720.dp,
                                 ).fillMaxHeight(),
@@ -345,7 +348,7 @@ private fun BoxScope.SheetSetContent(
                             actions = actions,
                             busy = state.loading,
                             selectionReceipts = state.catalog.selectionReceipts,
-                            saveError = state.error != null,
+                            failedSelection = state.failedSelection,
                             onBack = { activeSetlistId = null },
                             modifier = Modifier.weight(1f),
                             embedded = true,

@@ -68,6 +68,7 @@ fun SheetHeader(
     actionDescription: Int,
     @DrawableRes actionIcon: Int,
     actionEnabled: Boolean = true,
+    actionVisible: Boolean = true,
     onMenu: () -> Unit,
     onAction: () -> Unit,
 ) {
@@ -101,7 +102,7 @@ fun SheetHeader(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Button(
+                if (actionVisible) Button(
                     enabled = actionEnabled,
                     modifier = Modifier.sizeIn(minHeight = 48.dp).semantics {
                         contentDescription = resolvedActionDescription

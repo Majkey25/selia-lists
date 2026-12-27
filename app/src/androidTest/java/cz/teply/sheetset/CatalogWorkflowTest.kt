@@ -121,7 +121,7 @@ class CatalogWorkflowTest {
     @Test
     fun phoneReordersHiddenMatchesAndKeepsNameAfterFailure() {
         val attempts = mutableListOf<String>()
-        val failed = mutableStateOf(false)
+        val failed = mutableStateOf<String?>(null)
         val searching = mutableStateOf(false)
         var saved: Pair<String, List<String>>? = null
         val restoration = StateRestorationTester(compose)
@@ -136,7 +136,7 @@ class CatalogWorkflowTest {
                     onLabels = { _, _ -> },
                     searching = searching.value,
                     onSearchingChange = { searching.value = it },
-                    saveError = failed.value,
+                    failedSelection = failed.value,
                     onCreateWithScores = { name, ids, id ->
                         attempts += id
                         saved = name to ids
@@ -156,7 +156,7 @@ class CatalogWorkflowTest {
         compose.onNodeWithText(context.getString(R.string.save)).performClick()
         compose.runOnIdle {
             assertEquals("Encore" to listOf(first.id, second.id), saved)
-            failed.value = true
+            failed.value = attempts.single()
             saved = null
         }
         restoration.emulateSavedInstanceStateRestore()
@@ -202,6 +202,7 @@ class CatalogWorkflowTest {
         compose.onNodeWithText(context.getString(R.string.resume_score, recent.title)).performClick()
         compose.runOnIdle { assertEquals(recent, opened) }
         compose.onNodeWithText(context.getString(R.string.select)).performClick()
+        compose.onNodeWithText(context.getString(R.string.add_score)).assertDoesNotExist()
         compose.onNodeWithText(recent.title).performScrollTo().performClick()
         compose.onNodeWithText(context.getString(R.string.add_to_setlist_count, 1)).performClick()
         compose.onNodeWithText(context.getString(R.string.already_in_setlist, 1)).assertIsDisplayed()
@@ -217,6 +218,7 @@ class CatalogWorkflowTest {
         compose.onNodeWithText(selected).assertIsDisplayed()
         compose.runOnIdle { savedId.value = requireNotNull(requestId) }
         compose.onNodeWithText(context.getString(R.string.select)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.add_score)).assertIsDisplayed()
     }
 
     @Test
@@ -250,7 +252,7 @@ class CatalogWorkflowTest {
         var added = emptyList<String>()
         var requestId: String? = null
         val savedId = mutableStateOf<String?>(null)
-        val failed = mutableStateOf(false)
+        val failed = mutableStateOf<String?>(null)
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
             SheetSetTheme {
@@ -262,7 +264,7 @@ class CatalogWorkflowTest {
                         requestId = request
                     }),
                     selectionReceipts = listOfNotNull(savedId.value, "other-window"),
-                    saveError = failed.value,
+                    failedSelection = failed.value,
                     busy = false,
                     onBack = {},
                 )
@@ -279,13 +281,18 @@ class CatalogWorkflowTest {
         compose.onNodeWithText(context.getString(R.string.add)).performClick()
 
         compose.runOnIdle { assertEquals(listOf(second.id, first.id), added) }
-        compose.runOnIdle { failed.value = true; added = emptyList() }
+        compose.runOnIdle { failed.value = "unrelated" }
+        compose.onNodeWithText(context.getString(R.string.action_failed)).assertDoesNotExist()
+        compose.runOnIdle {
+            failed.value = requireNotNull(requestId)
+            added = emptyList()
+        }
         compose.onNodeWithText(context.getString(R.string.action_failed)).assertIsDisplayed()
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithText(context.getString(R.string.add)).performClick()
         compose.runOnIdle {
             assertEquals(listOf(second.id, first.id), added)
-            failed.value = false
+            failed.value = null
             savedId.value = requireNotNull(requestId)
         }
         compose.onNode(isDialog()).assertDoesNotExist()

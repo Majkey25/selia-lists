@@ -69,6 +69,7 @@ data class LibraryUiState(
     val reader: ReaderUiState? = null,
     val settings: AppSettings = AppSettings(),
     val incomingPdfs: List<Uri> = emptyList(),
+    val failedSelection: String? = null,
 )
 
 internal fun LibraryUiState.showReader(

@@ -235,7 +235,7 @@ fun SetlistDetail(
     embedded: Boolean = false,
     handleEditingBack: Boolean = true,
     selectionReceipts: List<String> = emptyList(),
-    saveError: Boolean = false,
+    failedSelection: String? = null,
 ) {
     var addDialog by rememberSaveable(setlist.id) { mutableStateOf(false) }
     var pendingAdd by rememberSaveable(setlist.id) { mutableStateOf<String?>(null) }
@@ -471,12 +471,13 @@ fun SetlistDetail(
         }
     }
     if (addDialog) {
-        val claim = rememberSubmission(busy, saveError)
+        val failed = pendingAdd != null && pendingAdd == failedSelection
+        val claim = rememberSubmission(busy, failed)
         AddScoresDialog(
             scores = scores,
             existing = remember(setlist.scoreIds) { setlist.scoreIds.toSet() },
             busy = busy,
-            failed = saveError && pendingAdd != null,
+            failed = failed,
             onDismiss = { addDialog = false; pendingAdd = null },
             onAdd = { selected ->
                 val requestId = claim(setlist.id, selected) ?: return@AddScoresDialog
@@ -802,23 +803,31 @@ internal fun SetlistDestinationDialog(
                 if (matches.isEmpty()) Text(stringResource(R.string.no_search_results))
                 LazyColumn(Modifier.heightIn(max = 400.dp)) {
                     items(matches, key = Setlist::id) { setlist ->
-                        Column(
+                        Row(
                             Modifier.fillMaxWidth().clickable(enabled = !busy, role = Role.Button) { onChoose(setlist) }
                                 .heightIn(min = 56.dp).padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(setlist.name, style = MaterialTheme.typography.titleMedium)
-                            val repeated = setlist.scoreIds.intersect(selected).size
-                            if (repeated > 0) Text(
-                                stringResource(R.string.already_in_setlist, repeated),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            val count = setlist.scoreIds.size
+                            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(setlist.name, style = MaterialTheme.typography.titleMedium)
+                                val repeated = setlist.scoreIds.intersect(selected).size
+                                if (repeated > 0) Text(
+                                    stringResource(R.string.already_in_setlist, repeated),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                val count = setlist.scoreIds.size
+                                Text(
+                                    (listOf(pluralStringResource(R.plurals.score_count, count, count)) + setlist.labels)
+                                        .joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             Text(
-                                (listOf(pluralStringResource(R.plurals.score_count, count, count)) + setlist.labels)
-                                    .joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                stringResource(R.string.add),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
                             )
                         }
                     }
