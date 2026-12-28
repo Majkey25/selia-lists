@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 concurrency:
-  # Only new commits on the same PR supersede each other.
-  group: android-ci-${{ github.event_name == 'pull_request' && github.run_attempt == '1' && github.ref || github.run_id }}
+  # Keep reruns of older workflow revisions outside the group for new PR commits.
+  group: android-check-${{ github.run_attempt }}-${{ github.event_name == 'pull_request' && github.run_attempt == '1' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
