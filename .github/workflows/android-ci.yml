@@ -10,7 +10,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-ci-${{ github.ref }}
+  # Only new commits on the same PR supersede each other.
+  group: android-ci-${{ github.event_name == 'pull_request' && github.run_attempt == '1' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -19,19 +20,67 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Identify web-only changes
+        id: changes
+        env:
+          BASE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Verify the checked-out merge result or push. Older or missing bases need Android.
+          [[ "$GITHUB_SHA" == "$(git rev-parse HEAD)" ]] || exit 0
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            [[ -n "$PR_HEAD" && "$PR_HEAD" == "$(git rev-parse --quiet --verify HEAD^2)" ]] || exit 0
+            BASE="$PR_BASE"
+          fi
+          [[ -n "$BASE" && "$BASE" == "$(git rev-parse --quiet --verify HEAD^1)" ]] || exit 0
+          # Check both sides of renames and require a nonempty diff.
+          if git diff --quiet --no-renames "$BASE" HEAD -- . ':!web/**' ':!site/**' ':!.github/workflows/pages.yml' &&
+             paths=$(git diff --name-only --no-renames "$BASE" HEAD) && [[ -n "$paths" ]]; then
+            echo "web_only=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-java@v5
+        if: steps.changes.outputs.web_only != 'true'
         with:
           distribution: temurin
           java-version: "17"
       - name: Install Blood and the Android NDK
+        if: steps.changes.outputs.web_only != 'true'
         run: bash tools/setup-blood.sh
+      - name: Install Blood for VM tests
+        if: steps.changes.outputs.web_only == 'true'
+        run: bash tools/setup-blood.sh --web
       - name: Verify the ink geometry kernel
         working-directory: blood
         run: blood test --engine vm
+      - uses: actions/setup-node@v6
+        if: steps.changes.outputs.web_only == 'true'
+        with:
+          node-version: "24"
+      - name: Build and test the offline web application
+        if: steps.changes.outputs.web_only == 'true'
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
+          npm run build
+          test -s dist/index.html
+          test -s dist/sw.js
+          test -s dist/manifest.webmanifest
+          test ! -e ../site/app
+          test -s ../site/index.html
+          test -s ../site/privacy.html
+          test -s ../site/play/privacy.html
       - uses: gradle/actions/setup-gradle@v6
+        if: steps.changes.outputs.web_only != 'true'
       - name: Test, lint, and build
+        if: steps.changes.outputs.web_only != 'true'
         run: ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease -PdistributionChannel=play --no-daemon --console=plain
       - uses: actions/upload-artifact@v7
+        if: steps.changes.outputs.web_only != 'true'
         with:
           name: sheetset-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
