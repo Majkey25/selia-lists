@@ -1,8 +1,37 @@
 export const MAX_PDF = 32 * 1024 * 1024;
 export const MAX_LIBRARY = 48 * 1024 * 1024;
+export const MAX_BACKUP = 80 * 1024 * 1024;
 export const MAX_SCORES = 1000;
 export const MAX_SETS = 5000;
 export const MAX_TRACKS = 10000;
+
+export async function libraryBackup(docs, files, sets, encode, limit = MAX_BACKUP) {
+  const parts = [];
+  let bytes = 0;
+  function write(text) {
+    const part = new Blob([text]);
+    bytes += part.size;
+    if (bytes > limit) throw Error("size");
+    parts.push(part);
+  }
+  write('{"format":"selia-lists-web-1","scores":[');
+  // Only the last base64 chunk may be padded. Each full chunk encodes to 1 MiB.
+  const chunkSize = 3 * 256 * 1024;
+  for (const [index, doc] of docs.entries()) {
+    const pdf = files.get(doc.id);
+    write((index ? "," : "") + JSON.stringify(doc).slice(0, -1) + ',"pdf":"');
+    for (let offset = 0; offset < pdf.size; offset += chunkSize) {
+      write(await encode(pdf.slice(offset, offset + chunkSize)));
+    }
+    write('"}');
+  }
+  write('],"sets":[');
+  for (const [index, set] of sets.entries()) {
+    write((index ? "," : "") + JSON.stringify(set));
+  }
+  write("]}");
+  return new Blob(parts, { type: "application/json" });
+}
 
 export function canAddSet(sets) {
   return sets.length < MAX_SETS;
