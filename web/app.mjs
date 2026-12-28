@@ -1,6 +1,6 @@
 import {
-  MAX_PDF, MAX_LIBRARY, MAX_SCORES, MAX_SETS, MAX_TRACKS,
-  canAddSet, canAddTrack, turn, move, pdfName,
+  MAX_PDF, MAX_LIBRARY, MAX_BACKUP, MAX_SCORES, MAX_SETS, MAX_TRACKS,
+  canAddSet, canAddTrack, turn, move, pdfName, libraryBackup,
 } from "./core.mjs";
 import { createImagePDF, photosToPDF } from "./photos.mjs";
 import { pageBuffer } from "./pages.mjs";
@@ -703,15 +703,7 @@ async function withLibraryLock(action) {
 }
 async function saveLibrary() {
   if (used() > MAX_LIBRARY) throw Error("size");
-  const scores = [];
-  for (const d of docs) {
-    scores.push({ ...d, pdf: await encode(files.get(d.id)) });
-  }
-  const b = new Blob(
-    [JSON.stringify({ format: "selia-lists-web-1", scores, sets })],
-    { type: "application/json" },
-  );
-  if (b.size > 80 * 1024 * 1024) throw Error("size");
+  const b = await libraryBackup(docs, files, sets, encode);
   download(b, "codacue-backup.json");
   changed = false;
   msg("Před zavřením ověř, že se soubor JSON uložil do Souborů.");
@@ -720,7 +712,7 @@ $("restore").onchange = run(async (e) => {
   const f = e.target.files[0];
   e.target.value = "";
   if (!f) return;
-  if (f.size > 80 * 1024 * 1024) throw Error("size");
+  if (f.size > MAX_BACKUP) throw Error("size");
   await withLibraryLock(async () => restore(JSON.parse(await f.text())));
 });
 function decodePDF(encoded) {

@@ -1,7 +1,43 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { turn, move, pdfName, canAddSet, canAddTrack } from "./core.mjs";
+import { turn, move, pdfName, canAddSet, canAddTrack, libraryBackup } from "./core.mjs";
 import { legacyParts } from "./legacy.mjs";
+
+test("backup preserves the exact JSON across base64 chunks, Unicode notes, and repeats", async () => {
+  const docs = [
+    { id: "a", name: 'Píseň "A"', notes: { 1: "řádek\n2" }, ink: { 1: [[[0, 2]]] } },
+    { id: "b", name: "B" },
+  ];
+  const sets = [{ name: "Živé", items: ["b", "a", "b"] }, { name: "Empty", items: [] }];
+  const files = new Map([
+    ["a", new Blob([Buffer.alloc(2 * 1024 * 1024, 0xfe)])],
+    ["b", new Blob([Uint8Array.of(0, 255, 7, 42)])],
+  ]);
+  const encode = async blob => Buffer.from(await blob.arrayBuffer()).toString("base64");
+  const scores = [];
+  for (const doc of docs) scores.push({ ...doc, pdf: await encode(files.get(doc.id)) });
+  const original = JSON.stringify({ format: "selia-lists-web-1", scores, sets });
+  const bytes = Buffer.byteLength(original);
+  const result = await libraryBackup(docs, files, sets, chunk => {
+    assert.ok(chunk.size <= 1024 * 1024);
+    return encode(chunk);
+  }, bytes);
+  assert.equal(result.type, "application/json");
+  assert.equal(await result.text(), original);
+  await assert.rejects(libraryBackup(docs, files, sets, encode, bytes - 1), /size/);
+  const empty = await libraryBackup([], new Map(), [], encode);
+  assert.deepEqual(JSON.parse(await empty.text()), { format: "selia-lists-web-1", scores: [], sets: [] });
+});
+
+test("backup stops encoding as soon as the output cannot fit", async () => {
+  const files = new Map([["a", new Blob([new Uint8Array(2 * 1024 * 1024)])]]);
+  let calls = 0;
+  await assert.rejects(libraryBackup([{ id: "a" }], files, [], async () => {
+    calls++;
+    return "a".repeat(256);
+  }, 128), /size/);
+  assert.equal(calls, 1);
+});
 
 test("editing cannot exceed the limits used by backup restore", () => {
   for (const [canAdd, limit] of [[canAddSet, 5000], [canAddTrack, 10000]]) {
