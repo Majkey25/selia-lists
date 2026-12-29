@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="crop_page">Crop page</string>
+    <string name="crop_hint">Drag an edge or corner. The original PDF stays intact.</string>
+    <string name="crop_reset">Reset</string>
+    <string name="crop_all">All pages</string>
+    <string name="crop_left">Left margin</string>
+    <string name="crop_top">Top margin</string>
+    <string name="crop_right">Right margin</string>
+    <string name="crop_bottom">Bottom margin</string>
+</resources>

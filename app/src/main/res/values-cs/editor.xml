@@ -1,0 +1,7 @@
+<resources>
+    <string name="editor_select_hint">Klepnutím upravíte poznámku</string>
+    <string name="editor_lasso_hint">Tažením vyberte více poznámek</string>
+    <string name="editor_erase_hint">Přejetím smažete poznámku</string>
+    <string name="editor_symbol_hint">Klepněte na místo pro symbol</string>
+    <string name="editor_markup_hint">Přejeďte přes vybrané místo</string>
+</resources>
