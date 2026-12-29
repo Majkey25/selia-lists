@@ -1,6 +1,6 @@
 # Google Play Console publication worksheet
 
-Use these answers for the CodaCue `1.2.0` AAB after artifact verification. Re-audit the artifact if the manifest, dependencies, external links, or data handling change.
+Use these answers for the CodaCue `1.2.1` AAB after artifact verification. Re-audit the artifact if the manifest, dependencies, external links, or data handling change.
 
 ## Distribution channels
 
@@ -14,8 +14,8 @@ Build a signed GitHub installation APK separately with `:app:assembleRelease -Pd
 |---|---|
 | App name | `CodaCue` |
 | Package | `com.majkeylab.sheetset` |
-| Version code | `41` |
-| Version name | `1.2.0` |
+| Version code | `42` |
+| Version name | `1.2.1` |
 | Default language | English (United States) |
 | App or game | App |
 | Category | Music & Audio |
@@ -107,11 +107,11 @@ Use the verified legal name, address, phone, and account type already stored in 
 
 ### English
 
-> Choose scores across searches and arrange them before you add them to a setlist. On tablets, see the order beside your library. If you return to an old selection, CodaCue checks whether it has already been saved.
+> This maintenance update refreshes the Android libraries used by the reader. CodaCue still supports Android 9 and later.
 
 ### Čeština
 
-> Vybírejte skladby i při změně vyhledávání a před přidáním do seznamu je seřaďte. Na tabletu uvidíte pořadí vedle knihovny. Po návratu ke staršímu výběru CodaCue ověří, zda se už uložil.
+> Aktualizovali jsme knihovny, které čtečka používá. CodaCue dál funguje na Androidu 9 a novějším.
 
 ## App content
 
