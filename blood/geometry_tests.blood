@@ -1,0 +1,24 @@
+namespace seliaink
+
+test "repeated samples preserve square marker caps and round pen ends on a wide page" (seed: u64) {
+    let path: [f32; 8] = [0.25, 0.5, 0.25, 0.5, 0.75, 0.5, 0.75, 0.5]
+    let half = (seed % 8 + 1).to_f64()
+    let x = 16.0 - half
+    let y = 16.0 + half
+    let hit: [f64; 0] = []
+    assert ink_query(path, 64.0, 32.0, half, true, x, y, 0.0, mut hit) == 2
+    assert ink_query(path, 64.0, 32.0, half, false, x, y, 0.0, mut hit) == 1
+    assert ink_query(path, 64.0, 32.0, half, false, x, 16.0, 0.0, mut hit) == 2
+
+    let bounds: [f64; 4] = [16.0, 16.0, 48.0, 16.0]
+    assert ink_query(path, 64.0, 32.0, half, true, 0.0, 0.0, 0.0, mut bounds) == 1
+    assert bounds[0] == x && bounds[1] == 16.0 - half
+    assert bounds[2] == 48.0 + half && bounds[3] == y
+}
+
+test "coincident marker samples retain a single square dot" {
+    let path: [f32; 6] = [0.5; 6]
+    let hit: [f64; 0] = []
+    assert ink_query(path, 20.0, 40.0, 2.0, true, 12.0, 22.0, 0.0, mut hit) == 2
+    assert ink_query(path, 20.0, 40.0, 2.0, true, 12.125, 22.0, 0.0, mut hit) == 1
+}

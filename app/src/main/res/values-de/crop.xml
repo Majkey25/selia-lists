@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="crop_page">Seite zuschneiden</string>
+    <string name="crop_hint">Ziehe an einer Kante oder Ecke. Die Original-PDF bleibt erhalten.</string>
+    <string name="crop_reset">Zurücksetzen</string>
+    <string name="crop_all">Alle Seiten</string>
+    <string name="crop_left">Linker Rand</string>
+    <string name="crop_top">Oberer Rand</string>
+    <string name="crop_right">Rechter Rand</string>
+    <string name="crop_bottom">Unterer Rand</string>
+</resources>

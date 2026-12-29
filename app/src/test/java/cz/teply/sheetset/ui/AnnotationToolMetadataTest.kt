@@ -4,12 +4,21 @@ import androidx.compose.ui.graphics.Color
 import cz.teply.sheetset.pdf.AnnotationColor
 import cz.teply.sheetset.pdf.AnnotationEditorSettings
 import cz.teply.sheetset.pdf.PERSISTED_OBJECT_TOOLS
+import cz.teply.sheetset.pdf.ReaderTool
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AnnotationToolMetadataTest {
+    @Test
+    fun packedPaletteKeepsTextAndActiveToolInOrderAndDoesNotRestoreHiddenTools() {
+        val ordered = objectToolMetadata.filterNot { it.tool == ReaderTool.SELECT }
+        val inline = visibleObjectTools(ordered, slots = 4, active = ReaderTool.ELLIPSE)
+        assertEquals(listOf(ReaderTool.LASSO, ReaderTool.TEXT_BOX, ReaderTool.ELLIPSE), inline.map { it.tool })
+        assertEquals(ordered, visibleObjectTools(ordered, slots = ordered.size, active = ReaderTool.LINE))
+    }
+
     @Test
     fun selectionToolsUseDistinctIcons() {
         val select = objectToolMetadata.single { it.id == "select" }

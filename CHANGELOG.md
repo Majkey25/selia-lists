@@ -2,6 +2,114 @@
 
 ## Unreleased
 
+## [1.2.0] - 2026-12-27
+
+* Choose scores across searches and arrange them before you add them to a setlist. On tablets, see the order beside your library. If you return to an old selection, CodaCue checks whether it has already been saved.
+
+## [1.1.3] - 2026-12-26
+
+* SeliaLists is now CodaCue. Existing scores, set lists, annotations and backup files still work. You can scan directly from ScanGlint.
+
+## [1.1.2] - 2026-12-26
+
+* Android prepares a complete backup or annotated PDF before opening the destination file. Replacing a longer document truncates the previous contents.
+* The web reader keeps notes in the current session when you switch pages, gives the pen priority over touch and requests a screen wake lock in stage mode.
+
+## [1.1.1] - 2026-12-26
+
+* On ARM64, selection and erasing use Blood to test long pen and highlighter strokes against the page. Other devices keep the Kotlin implementation.
+
+## [0.6.0-alpha.1] - 2026-12-23
+
+### Added
+
+- Drag the page with your finger while swiping. The next or previous page follows it in, also across songs in a setlist.
+- Render the visible part of a zoomed page at full screen resolution, so notes stay sharp at every zoom level.
+
+### Changed
+
+- Prepare the next and previous page before every turn, including the first and last pages of neighboring songs. Crossing into the next song no longer reopens the reader or waits for storage.
+- Show blank paper instead of a black screen when a page is not ready yet.
+- Render pages at the full width of large tablets.
+- Keep the library catalog in memory between page turns and save rapid turns in one write.
+- Reuse the drawing of finished annotations while writing, zooming and turning pages.
+- Compile the app's own code at install time with a baseline profile.
+
+### Fixed
+
+- Include every touch sample in fast pen and highlighter strokes, so curves stay round.
+- Keep page turns working after another song in the open list is deleted.
+- Stop showing an empty library while the saved one is still loading.
+- Stop refusing to export a short PDF when unused memory has not been released yet.
+
+## [0.5.0-alpha.28] - 2026-12-12
+
+- Keep repeated songs in their selected order and reject outdated setlist edits.
+- Reuse PDF renders that are already in progress.
+
+## [0.5.0-alpha.27] - 2026-11-25
+
+- Swipe or tap past the edge of a PDF to follow the library's filter and sort order.
+
+## [0.5.0-alpha.26] - 2026-11-25
+
+- Explain when a backup needs a newer version of the app.
+
+Versions 0.5.0-alpha.17 to alpha.25 were not published on GitHub.
+
+## [0.5.0-alpha.16] - 2026-10-24
+
+### Fixed
+
+- Remove external donation actions from Google Play builds while preserving them in GitHub APKs.
+- Open the source directory directly from Play builds, keeping privacy and release links available.
+
+## [0.5.0-alpha.15] - 2026-10-23
+
+### Fixed
+
+- Keep the eraser visible outside the scrolling annotation presets on small screens, including after page changes and reentering annotation mode.
+
+## [0.5.0-alpha.14] - 2026-10-22
+
+### Fixed
+
+- Ask before importing PDFs received from another app, and bind approval to the displayed request.
+- Reject excessive setlist entries and annotation work before replacing library data; keep rejected text drafts editable.
+- Check PDF export page and memory budgets before rendering or opening the destination, with cancellation checks between pages.
+- Keep bookmark search rows distinct when score and bookmark IDs contain separators.
+- Exclude private library data from Android cloud backup and device transfer.
+- Preserve all fixes from the published alpha.13 source.
+
+## [0.5.0-alpha.12] - 2026-10-13
+
+### Fixed
+
+- Recover interrupted library restores and atomic catalog or annotation saves.
+- Reject malformed backup sizes and verify that exported backups can be restored.
+- Preserve annotations during concurrent saves, reader transitions, and failed-save retries.
+- Give each shared backup its own file and URI with bounded cache retention.
+- Keep text wrapping and stroke widths consistent between the reader and exported PDF.
+- Restore unfinished annotation, bookmark, library, and setlist dialogs after recreation.
+- Correct setlist drag callbacks, overlapping search results, and settings accessibility.
+- Select and erase wide strokes using their rendered width and page aspect ratio.
+- Keep two-finger zoom independent of stylus motion and release multitouch state when fingers lift.
+- Stage private PDF and annotation files before deleting a score, and recover interrupted deletion from the committed catalog.
+- Update repository and privacy links after renaming the repository to selia-lists.
+
+## [0.5.0-alpha.11] - 2026-10-05
+
+### Fixed
+
+- Keep scores visible for retry when their private files cannot be deleted, and report the failed operation.
+- Include the Noto Music font's copyright and license in APK assets.
+
+## [0.5.0-alpha.10] - 2026-09-22
+
+### Fixed
+
+- Matched the launcher, themed launcher, store icon, and website favicon to SeliaScan's white document artwork on a black background.
+
 ## [0.5.0-alpha.9] - 2026-08-29
 
 ### Changed

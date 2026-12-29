@@ -1,0 +1,131 @@
+namespace seliaink
+
+// All geometry after unpacking uses physical page units with double precision.
+@derive(Copy)
+priv struct Point {
+    x: f64
+    y: f64
+}
+
+priv fn plus(a: Point, b: Point) -> Point { Point { x: a.x + b.x, y: a.y + b.y } }
+priv fn minus(a: Point, b: Point) -> Point { Point { x: a.x - b.x, y: a.y - b.y } }
+
+priv fn point(path: [f32], index: u64, size: Point) -> Point {
+    Point { x: path[index * 2].to_f64() * size.x, y: path[index * 2 + 1].to_f64() * size.y }
+}
+
+priv fn cross(a: Point, b: Point) -> f64 { a.x * b.y - a.y * b.x }
+
+priv fn near(p: Point, a: Point, b: Point, radius: f64) -> bool {
+    let v = minus(b, a)
+    let w = minus(p, a)
+    let squared = v.x * v.x + v.y * v.y
+    if squared == 0.0 { return std.f64.hypot(w.x, w.y) <= radius }
+    let t = std.num.clamp((w.x * v.x + w.y * v.y) / squared, 0.0, 1.0)
+    std.f64.hypot(p.x - (a.x + t * v.x), p.y - (a.y + t * v.y)) <= radius
+}
+
+// A lasso intersects the bounds of the rendered outline, not only the ink itself.
+// For a point query test edges and the interior of each convex polygon.
+priv fn include(mut bounds: [f64], p: Point, margin: f64) {
+    bounds[0] = std.num.min(bounds[0], p.x - margin)
+    bounds[1] = std.num.min(bounds[1], p.y - margin)
+    bounds[2] = std.num.max(bounds[2], p.x + margin)
+    bounds[3] = std.num.max(bounds[3], p.y + margin)
+}
+
+priv fn polygon(mut bounds: [f64], p: Point, radius: f64,
+                a: Point, b: Point, c: Point, d: Point, triangle: bool) -> bool {
+    if bounds.len() == 4 {
+        include(mut bounds, a, 0.0)
+        include(mut bounds, b, 0.0)
+        include(mut bounds, c, 0.0)
+        if !triangle { include(mut bounds, d, 0.0) }
+        return false
+    }
+    let positive = false
+    let negative = false
+    let start = if triangle { c } else { d }
+    let count: u64 = if triangle { 3 } else { 4 }
+    for i in 0..count {
+        let end = match i { 0 => a, 1 => b, 2 => c, _ => d }
+        if near(p, start, end, radius) { return true }
+        let area = cross(minus(end, start), minus(p, start))
+        positive = positive || area > 0.0
+        negative = negative || area < 0.0
+        start = end
+    }
+    !(positive && negative)
+}
+
+priv fn marker(path: [f32], size: Point, half: f64, mut bounds: [f64], p: Point, radius: f64) -> bool {
+    let first = point(path, 0, size)
+    let last = path.len() / 2 - 1
+    let tail = point(path, last, size)
+    while last > 0 {
+        let other = point(path, last - 1, size)
+        if tail.x != other.x || tail.y != other.y { break }
+        last -= 1
+    }
+    if last == 0 {
+        return polygon(mut bounds, p, radius,
+            Point { x: first.x - half, y: first.y - half }, Point { x: first.x + half, y: first.y - half },
+            Point { x: first.x + half, y: first.y + half }, Point { x: first.x - half, y: first.y + half }, false)
+    }
+    let start = first
+    let previous = Point { x: 0.0, y: 0.0 }
+    let initial = true
+    for i in 1..=last {
+        let end = point(path, i, size)
+        let delta = minus(end, start)
+        if delta.x == 0.0 && delta.y == 0.0 { continue }
+        let scale = half / std.f64.hypot(delta.x, delta.y)
+        let cap = Point { x: delta.x * scale, y: delta.y * scale }
+        let normal = Point { x: -cap.y, y: cap.x }
+        let begin = if initial { minus(start, cap) } else { start }
+        let finish = if i == last { plus(end, cap) } else { end }
+        if polygon(mut bounds, p, radius, plus(begin, normal), plus(finish, normal),
+                   minus(finish, normal), minus(begin, normal), false) { return true }
+        // The bevel triangles meet at the joint. Their extrema already belong to the rectangles.
+        if bounds.len() == 0 && !initial && cross(previous, normal) != 0.0 {
+            if polygon(mut bounds, p, radius, start, plus(start, previous), plus(start, normal), start, true) ||
+                polygon(mut bounds, p, radius, start, minus(start, previous), minus(start, normal), start, true) {
+                return true
+            }
+        }
+        initial = false
+        previous = normal
+        start = end
+    }
+    false
+}
+
+priv fn pen(path: [f32], size: Point, half: f64, mut bounds: [f64], p: Point, radius: f64) -> bool {
+    let a = point(path, 0, size)
+    if bounds.len() == 4 {
+        for i in 0..(path.len() / 2) { include(mut bounds, point(path, i, size), half) }
+        return false
+    }
+    if path.len() == 2 { return near(p, a, a, radius + half) }
+    for i in 1..(path.len() / 2) {
+        let b = point(path, i, size)
+        if near(p, a, b, radius + half) { return true }
+        a = b
+    }
+    false
+}
+
+// Bounds are empty for point hits, or seeded with the minimum touch rectangle for lasso.
+@export("ink_query")
+pub fn ink_query(path: [f32], width: f64, height: f64, half: f64, highlighter: bool,
+                 x: f64, y: f64, radius: f64, mut bounds: [f64]) -> i32 {
+    if path.len() < 2 || path.len() % 2 != 0 || (bounds.len() != 0 && bounds.len() != 4) { return 0 }
+    let size = Point { x: width, y: height }
+    let p = Point { x, y }
+    let hit = if highlighter {
+        marker(path, size, half, mut bounds, p, radius)
+    } else {
+        pen(path, size, half, mut bounds, p, radius)
+    }
+    if hit { 2 } else { 1 }
+}

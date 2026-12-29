@@ -28,13 +28,18 @@ internal class AnnotationSaveCoordinator(
         pageIndex: Int,
         pageAnnotations: List<PageAnnotation>,
         baseAnnotations: DocumentAnnotations,
+    ): Deferred<Unit> = enqueue(scoreId, baseAnnotations) { it.withPage(pageIndex, pageAnnotations) }
+
+    fun enqueue(
+        scoreId: String,
+        baseAnnotations: DocumentAnnotations,
+        edit: (DocumentAnnotations) -> DocumentAnnotations,
     ): Deferred<Unit> {
         lateinit var result: Deferred<Unit>
         synchronized(states) {
             val previous = states[scoreId]
             val version = (previous?.version ?: 0L) + 1L
-            val annotations = (previous?.annotations ?: baseAnnotations)
-                .withPage(pageIndex, pageAnnotations)
+            val annotations = edit(previous?.annotations ?: baseAnnotations)
             result = scope.async(start = CoroutineStart.LAZY) {
                 persistenceMutex.withLock {
                     val current = synchronized(states) {
@@ -56,6 +61,9 @@ internal class AnnotationSaveCoordinator(
         val snapshot = synchronized(states) { states.values.mapNotNull(ScoreState::latest) }
         snapshot.awaitAll()
     }
+
+    fun pendingAnnotations(scoreId: String): DocumentAnnotations? =
+        synchronized(states) { states[scoreId]?.annotations }
 
     fun isLatest(scoreId: String, result: Deferred<Unit>): Boolean =
         synchronized(states) { states[scoreId]?.latest === result }
@@ -97,7 +105,11 @@ internal fun LibraryUiState.mergePageAnnotations(
     pageAnnotations: List<PageAnnotation>,
 ): LibraryUiState {
     val current = reader ?: return this
-    if (current.score.id != scoreId) return this
+    if (current.score.id != scoreId) {
+        val left = current.nearby[scoreId] ?: return this
+        val updated = left.copy(annotations = left.annotations.withPage(pageIndex, pageAnnotations))
+        return copy(reader = current.copy(nearby = current.nearby + (scoreId to updated)))
+    }
     return copy(
         reader = current.copy(
             annotations = current.annotations.withPage(pageIndex, pageAnnotations),

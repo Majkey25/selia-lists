@@ -1,7 +1,6 @@
 package cz.teply.sheetset.ui
 
 import cz.teply.sheetset.data.Bookmark
-import cz.teply.sheetset.data.LibraryCatalog
 import cz.teply.sheetset.data.Score
 import cz.teply.sheetset.data.Setlist
 import java.util.Locale
@@ -13,6 +12,12 @@ enum class SortDirection { ASCENDING, DESCENDING }
 sealed interface LibraryResult {
     val score: Score
 
+    val key: String
+        get() = when (this) {
+            is ScoreResult -> "score-${score.id}"
+            is BookmarkResult -> "bookmark-${score.id.length}:${score.id}${bookmark.id}"
+        }
+
     data class ScoreResult(override val score: Score) : LibraryResult
 
     data class BookmarkResult(
@@ -21,24 +26,31 @@ sealed interface LibraryResult {
     ) : LibraryResult
 }
 
-fun queryScores(
-    catalog: LibraryCatalog,
-    query: String,
+internal fun sortScores(
+    scores: List<Score>,
     sort: LibrarySort,
     direction: SortDirection,
-): List<LibraryResult> {
-    val scores = catalog.scores.sortedWith(sort.comparator(direction))
+): List<Score> = scores.sortedWith(sort.comparator(direction))
+
+internal fun Setlist.matchesQuery(query: String): Boolean {
+    val needle = query.trim()
+    return name.contains(needle, ignoreCase = true) || labels.any { it.contains(needle, ignoreCase = true) }
+}
+
+internal fun Score.matchesTitleOrLabel(needle: String): Boolean =
+    title.contains(needle, ignoreCase = true) || labels.any { it.contains(needle, ignoreCase = true) }
+
+internal fun queryScores(scores: List<Score>, query: String): List<LibraryResult> {
     val needle = query.trim()
     if (needle.isEmpty()) return scores.map(LibraryResult::ScoreResult)
-    return scores.flatMap { score ->
-        if (
-            score.title.contains(needle, ignoreCase = true) ||
-            score.labels.any { it.contains(needle, ignoreCase = true) }
-        ) {
-            listOf(LibraryResult.ScoreResult(score))
-        } else {
-            score.bookmarks.filter { it.title.contains(needle, ignoreCase = true) }
-                .map { LibraryResult.BookmarkResult(score, it) }
+    return buildList {
+        for (score in scores) {
+            if (score.matchesTitleOrLabel(needle)) add(LibraryResult.ScoreResult(score))
+            for (bookmark in score.bookmarks) {
+                if (bookmark.title.contains(needle, ignoreCase = true)) {
+                    add(LibraryResult.BookmarkResult(score, bookmark))
+                }
+            }
         }
     }
 }
