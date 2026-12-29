@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [1.2.1] - 2026-12-29
+
+* Update the Android build tools and the libraries that display the reader and handle app state. The minimum Android version remains Android 9.
+* The web reader reuses existing annotations while you draw and uses less temporary memory when saving backups.
+
 ## [1.2.0] - 2026-12-27
 
 * Choose scores across searches and arrange them before you add them to a setlist. On tablets, see the order beside your library. If you return to an old selection, CodaCue checks whether it has already been saved.
