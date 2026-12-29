@@ -57,7 +57,7 @@ jobs:
       - name: Verify the ink geometry kernel
         working-directory: blood
         run: blood test --engine vm
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         if: steps.changes.outputs.web_only == 'true'
         with:
           node-version: "24"
