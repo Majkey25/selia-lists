@@ -1,0 +1,7 @@
+<resources>
+    <string name="editor_select_hint">Tap a mark to edit it</string>
+    <string name="editor_lasso_hint">Drag a box around marks</string>
+    <string name="editor_erase_hint">Swipe over a mark to erase it</string>
+    <string name="editor_symbol_hint">Tap where you want the symbol</string>
+    <string name="editor_markup_hint">Drag across the passage</string>
+</resources>

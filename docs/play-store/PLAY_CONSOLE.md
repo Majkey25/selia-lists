@@ -1,22 +1,28 @@
 # Google Play Console publication worksheet
 
-Use these answers only for the verified SeliaLists `0.5.0-alpha.9` closed-test AAB. Re-audit the artifact if the manifest, dependencies, external links, or data handling change.
+Use these answers for the CodaCue `1.2.0` AAB after artifact verification. Re-audit the artifact if the manifest, dependencies, external links, or data handling change.
+
+## Distribution channels
+
+Release builds default to the Google Play channel. Build its AAB with `:app:bundleRelease -PdistributionChannel=play`; external donations are not rendered or callable in that channel. The build rejects `bundleRelease -PdistributionChannel=github`.
+
+Build a signed GitHub installation APK separately with `:app:assembleRelease -PdistributionChannel=github`, preserving the existing signing properties and app identity. Copy and hash the APK before building the other channel because the output path is shared. GitHub's existing debug-APK workflow keeps donations enabled. Debug tests can verify Play behavior using `-PdistributionChannel=play`; `SettingsFlowTest.appDetailsGatesDonationsByChannel` checks visibility while preserving version and privacy access.
 
 ## App identity
 
 | Field | Value |
 |---|---|
-| App name | `SeliaLists` |
+| App name | `CodaCue` |
 | Package | `com.majkeylab.sheetset` |
-| Version code | `14` |
-| Version name | `0.5.0-alpha.9` |
+| Version code | `41` |
+| Version name | `1.2.0` |
 | Default language | English (United States) |
 | App or game | App |
 | Category | Music & Audio |
 | Free or paid | Free |
 | Contact email | `majkeylab@gmail.com` |
-| Website | `https://majkey25.github.io/SheetSet/` |
-| Privacy policy | `https://majkey25.github.io/SheetSet/privacy.html` |
+| Website | `https://majkey25.github.io/selia-lists/play/privacy.html` |
+| Privacy policy | `https://majkey25.github.io/selia-lists/play/privacy.html` |
 | Ads | No |
 
 Use the verified legal name, address, phone, and account type already stored in the Play developer account. Do not invent or copy those values into the repository.
@@ -25,7 +31,7 @@ Use the verified legal name, address, phone, and account type already stored in 
 
 ### App name
 
-> SeliaLists
+> CodaCue
 
 ### Short description
 
@@ -33,7 +39,7 @@ Use the verified legal name, address, phone, and account type already stored in 
 
 ### Full description
 
-> SeliaLists is a focused PDF score library for rehearsals, practice, and performance.
+> CodaCue is a focused PDF score library for rehearsals, practice, and performance.
 >
 > Import one or more PDFs, organize them with labels and search, and build unlimited setlists with direct drag ordering. Open a score or setlist and move through every page without returning to the library.
 >
@@ -57,13 +63,13 @@ Use the verified legal name, address, phone, and account type already stored in 
 > - validated ZIP backup, restore, and sharing
 > - non-destructive import of compatible ScorePDF backup ZIPs
 >
-> SeliaLists works offline and has no account, ads, analytics, subscription, tracking SDK, cloud library, or app-owned Internet permission. Imported originals remain unchanged. Scanning is delegated to the separate SeliaScan app, which opens directly when installed or through its Google Play listing when absent.
+> CodaCue works offline and has no account, ads, analytics, subscription, tracking SDK, cloud library, or app-owned Internet permission. Imported originals remain unchanged. Add photos or scan pages directly to PDF with compatible ScanGlint versions or the Google Play services document scanner. Crop one page or all pages without changing the source.
 
 ## Czech listing
 
 ### App name
 
-> SeliaLists
+> CodaCue
 
 ### Short description
 
@@ -71,7 +77,7 @@ Use the verified legal name, address, phone, and account type already stored in 
 
 ### Full description
 
-> SeliaLists je přehledná knihovna PDF not pro zkoušky, cvičení a vystoupení.
+> CodaCue je přehledná knihovna PDF not pro zkoušky, cvičení a vystoupení.
 >
 > Importujte jedno nebo více PDF, organizujte je pomocí štítků a vyhledávání a vytvářejte neomezené setlisty s přímým řazením přetažením. Otevřete skladbu nebo setlist a procházejte všechny stránky bez návratu do knihovny.
 >
@@ -95,17 +101,17 @@ Use the verified legal name, address, phone, and account type already stored in 
 > - ověřená ZIP záloha, obnovení a sdílení
 > - nedestruktivní import kompatibilních ScorePDF záloh
 >
-> SeliaLists funguje offline a neobsahuje účet, reklamy, analytiku, předplatné, sledovací SDK, cloudovou knihovnu ani vlastní přístup k internetu. Importované originály zůstávají beze změny. Skenování je volitelně předáno samostatné aplikaci SeliaScan, která se otevře přímo po instalaci nebo přes svou stránku na Google Play.
+> CodaCue funguje offline a neobsahuje účet, reklamy, analytiku, předplatné, sledovací SDK, cloudovou knihovnu ani vlastní přístup k internetu. Importované originály zůstávají beze změny. Přidejte fotky nebo naskenujte stránky rovnou do PDF pomocí kompatibilní verze ScanGlint nebo skeneru služeb Google Play. Ořízněte jednu nebo všechny stránky bez změny originálu.
 
 ## Closed-test release notes
 
 ### English
 
-> Replaced annotation width buttons with a six-step slider and live preview. Drawing tools now share the full thin-to-wide range. Setlist dragging is smoother, scales the whole row consistently, and keeps repeated PDFs independently reorderable.
+> Choose scores across searches and arrange them before you add them to a setlist. On tablets, see the order beside your library. If you return to an old selection, CodaCue checks whether it has already been saved.
 
 ### Čeština
 
-> Tlačítka šířky anotací nahradil šestistupňový posuvník s živým náhledem. Kreslicí nástroje sdílejí celý rozsah od tenké po širokou stopu. Přesouvání skladeb v setlistu je plynulejší, škáluje celý řádek a umožňuje samostatně řadit opakovaná PDF.
+> Vybírejte skladby i při změně vyhledávání a před přidáním do seznamu je seřaďte. Na tabletu uvidíte pořadí vedle knihovny. Po návratu ke staršímu výběru CodaCue ověří, zda se už uložil.
 
 ## App content
 
@@ -127,7 +133,7 @@ Use the verified legal name, address, phone, and account type already stored in 
 
 Reviewer note:
 
-> SeliaLists requires no account. Tap Import PDF to select a PDF through Android's document picker, or restore a compatible backup from Menu. The app works offline. App details, Privacy policy, language, reader, annotation, backup, and restore settings are available from the top-left menu.
+> CodaCue requires no account. Tap Add score, then Import PDF to select a PDF through Android's document picker, or restore a compatible backup from Menu. The app works offline. App details, Privacy policy, language, reader, annotation, backup, and restore settings are available from the top-left menu.
 
 ## Data safety
 
@@ -135,39 +141,39 @@ Reviewer note:
 |---|---|
 | Does the app collect user data? | No |
 | Does the app share user data with the developer or third parties? | No |
-| Is data encrypted in transit? | Not applicable; SeliaLists has no app-owned network transmission |
-| Can users request account deletion? | Not applicable; SeliaLists has no accounts |
+| Is data encrypted in transit? | Not applicable; CodaCue has no app-owned network transmission |
+| Can users request account deletion? | Not applicable; CodaCue has no accounts |
 
-User-selected exports and shares are not developer collection. Android document providers, share recipients, browsers, Google Play, GitHub, SeliaScan, and Buy Me a Coffee operate under their own terms after the user explicitly chooses them.
+User-selected exports and shares are not developer collection. Android document providers, share recipients, browsers, Google Play, GitHub, ScanGlint, and Buy Me a Coffee operate under their own terms after the user explicitly chooses them.
 
 ## Payments and support
 
-App details contains an optional external Buy Me a Coffee support link. It provides no feature, entitlement, badge, priority, digital content, or service. SeliaLists has no billing SDK and no paid functionality.
+Google Play builds contain no external donation or Buy Me a Coffee action. GitHub builds retain the optional external support link, which provides no feature, entitlement, badge, priority, digital content, or service. CodaCue has no billing SDK and no paid functionality.
 
 ## Asset checklist
 
 - `assets/icon.png`: 512 × 512 RGBA PNG, 32-bit with alpha, under 1,024 KB.
 - `assets/feature-graphic.png`: 1024 × 500 RGB PNG without alpha.
 - `assets/en-US/phone/01-library.png` through `06-reader-settings.png`: six 1080-pixel-wide RGB PNG screenshots from Android 10 QA.
-- The screenshots show only SeliaLists and the synthetic `SheetSet QA Score`; no private or copyrighted music is present.
+- The screenshots show only CodaCue and the synthetic `SheetSet QA Score`; no private or copyrighted music is present.
 - No copyrighted scores, rankings, prices, Play badges, donation promotion, device frames, or unfinished features.
 
-Upload phone screenshots in this order: library, clean reader, compact annotation toolbar, color picker, App details, Reader settings.
+Use the library (01) and reader settings (06) for the current listing. Keep 02 through 05 out of the gallery until fresh captures replace the old sample title and debug version.
 
 Alt text:
 
-1. `SeliaLists PDF library with search, sorting, labels, and one synthetic QA score.`
-2. `A synthetic music score open in the SeliaLists reader.`
-3. `Compact SeliaLists annotation toolbar with direct pen, highlighter, eraser, selection, color, undo, and redo controls.`
-4. `SeliaLists color picker with eight clear annotation colors.`
-5. `App details with version, Android requirement, Privacy policy, source links, and optional Buy Me a Coffee support.`
+1. `CodaCue PDF library with search, sorting, labels, and one synthetic QA score.`
+2. `A synthetic music score open in the CodaCue reader.`
+3. `Compact CodaCue annotation toolbar with direct pen, highlighter, eraser, selection, color, undo, and redo controls.`
+4. `CodaCue color picker with eight clear annotation colors.`
+5. `App details with version, Android requirement, Privacy policy, and source links. The Google Play build has no donation button.`
 6. `Reader settings for page layout, page turning, control visibility, and page fit.`
 
 ## Submission gate
 
-- [ ] User accepts the visible emulator build.
+- [ ] Verify the connected physical test phone; do not use an emulator for this release.
 - [ ] Signed AAB package/version/certificate/permissions are verified.
-- [ ] Unit, lint, build, API 29, and API 35 checks pass.
+- [ ] Unit, lint, build, and physical-device checks pass; record the tested Android API level.
 - [ ] GitHub Pages root and Privacy policy return HTTP 200 over HTTPS.
 - [ ] Store text and screenshots match the exact submitted AAB.
 - [ ] Play App Signing is enabled and the verified AAB is uploaded only to Closed testing.

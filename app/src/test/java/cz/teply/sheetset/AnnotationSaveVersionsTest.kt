@@ -7,6 +7,8 @@ import cz.teply.sheetset.pdf.DocumentAnnotations
 import cz.teply.sheetset.pdf.InkAnnotation
 import cz.teply.sheetset.pdf.InkKind
 import cz.teply.sheetset.pdf.NormalizedPoint
+import cz.teply.sheetset.pdf.NormalizedRect
+import cz.teply.sheetset.pdf.PageCrops
 import cz.teply.sheetset.pdf.PageAnnotation
 import java.io.File
 import java.io.IOException
@@ -29,6 +31,24 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AnnotationSaveVersionsTest {
+    @Test
+    fun cropAndStrokeEditsPreserveEachOtherWhileWaitingToPersist() = runCoordinatorTest { scope ->
+        val persisted = ConcurrentHashMap<String, DocumentAnnotations>()
+        val mutex = Mutex(locked = true)
+        val coordinator = AnnotationSaveCoordinator(scope, mutex) { id, doc -> persisted[id] = doc }
+        val crops = PageCrops(NormalizedRect(0.1f, 0f, 0.8f, 1f))
+        val empty = DocumentAnnotations()
+        coordinator.enqueue("a", 0, listOf(ink("first")), empty)
+        coordinator.enqueue("a", empty) { it.copy(crops = crops) }
+        coordinator.enqueue("a", 1, listOf(ink("second")), empty)
+        mutex.unlock()
+        coordinator.awaitLatest()
+        val result = persisted.getValue("a")
+        assertEquals(crops, result.crops)
+        assertEquals(listOf("first"), result.pageIds(0))
+        assertEquals(listOf("second"), result.pageIds(1))
+    }
+
     @Test
     fun rapidSamePagePersistsLatestSnapshot() = runCoordinatorTest { scope ->
         val persisted = ConcurrentHashMap<String, DocumentAnnotations>()
@@ -91,6 +111,36 @@ class AnnotationSaveVersionsTest {
             original,
             original.mergePageAnnotations("score-a", 0, listOf(ink("score-a"))),
         )
+    }
+
+    @Test
+    fun strokeFinishedAfterTurningAwayStaysOnTheScoreItBelongsTo() {
+        val shown = readerState("score-b", pageIndex = 0, pagePart = 0, annotations = DocumentAnnotations())
+        val left = LoadedScore(File("score-a.pdf"), 2, DocumentAnnotations(mapOf(1 to listOf(ink("kept")))))
+        val state = shown.copy(reader = requireNotNull(shown.reader).copy(nearby = mapOf("score-a" to left)))
+
+        val reader = requireNotNull(state.mergePageAnnotations("score-a", 0, listOf(ink("late"))).reader)
+
+        assertEquals(DocumentAnnotations(), reader.annotations)
+        assertEquals(listOf("late"), reader.nearby.getValue("score-a").annotations.pageIds(0))
+        assertEquals(listOf("kept"), reader.nearby.getValue("score-a").annotations.pageIds(1))
+    }
+
+    @Test
+    fun deletingAnEarlierScoreKeepsTheReaderOnItsScore() {
+        val score = { id: String -> Score(id, id, "$id.pdf", 1, 0) }
+        val loaded = LoadedScore(File("any.pdf"), 1, DocumentAnnotations())
+        val reader = ReaderUiState(
+            score = score("c"), file = File("c.pdf"), scoreIds = listOf("a", "b", "a", "c", "b"), scoreIndex = 3,
+            pageIndex = 0, annotations = DocumentAnnotations(), nearby = mapOf("a" to loaded, "b" to loaded),
+        )
+
+        val refreshed = requireNotNull(reader.refreshed(LibraryCatalog(listOf(score("b"), score("c")))))
+
+        assertEquals(listOf("b", "c", "b"), refreshed.scoreIds)
+        assertEquals(1, refreshed.scoreIndex)
+        assertEquals(setOf("b"), refreshed.nearby.keys)
+        assertNull(reader.refreshed(LibraryCatalog(listOf(score("a")))))
     }
 
     @Test
@@ -165,6 +215,7 @@ class AnnotationSaveVersionsTest {
         }
         coordinator.enqueue("score-a", 0, listOf(ink("durable")), DocumentAnnotations())
         coordinator.awaitLatest()
+        assertNull(coordinator.pendingAnnotations("score-a"))
 
         val nextOrigin = DocumentAnnotations(mapOf(1 to listOf(ink("next"))))
         coordinator.enqueue("score-a", 1, listOf(ink("next")), nextOrigin)
@@ -183,6 +234,7 @@ class AnnotationSaveVersionsTest {
             persisted[scoreId] = annotations
         }
         coordinator.enqueue("score-a", 0, listOf(ink("failed-page")), DocumentAnnotations()).join()
+        assertEquals(listOf("failed-page"), coordinator.pendingAnnotations("score-a")?.pageIds(0))
 
         val nextOrigin = DocumentAnnotations(mapOf(1 to listOf(ink("next-page"))))
         coordinator.enqueue("score-a", 1, listOf(ink("next-page")), nextOrigin)
@@ -190,6 +242,7 @@ class AnnotationSaveVersionsTest {
 
         assertEquals(listOf("failed-page"), persisted.getValue("score-a").pageIds(0))
         assertEquals(listOf("next-page"), persisted.getValue("score-a").pageIds(1))
+        assertNull(coordinator.pendingAnnotations("score-a"))
     }
 
     @Test

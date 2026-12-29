@@ -24,8 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -33,7 +34,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import cz.teply.sheetset.R
 import cz.teply.sheetset.ReaderUiState
-import cz.teply.sheetset.data.Bookmark
 import cz.teply.sheetset.settings.AppSettings
 import cz.teply.sheetset.settings.PageFit
 import cz.teply.sheetset.settings.ReaderLayout
@@ -47,6 +47,8 @@ internal fun PerformanceToolsSheet(
     reader: ReaderUiState,
     settings: AppSettings,
     windowLayout: WindowLayout,
+    zoomPercent: Int,
+    onResetZoom: () -> Unit,
     onSettings: (AppSettings) -> Unit,
     onJump: (Int) -> Unit,
     onAddBookmark: (String) -> Unit,
@@ -54,9 +56,10 @@ internal fun PerformanceToolsSheet(
     onDeleteBookmark: (String) -> Unit,
     onExport: () -> Unit,
     onDismiss: () -> Unit,
+    onCrop: () -> Unit = {},
 ) {
-    var addBookmark by remember { mutableStateOf(false) }
-    var renameBookmark by remember { mutableStateOf<Bookmark?>(null) }
+    var addBookmark by rememberSaveable(reader.score.id) { mutableStateOf(false) }
+    var renameBookmarkId by rememberSaveable(reader.score.id) { mutableStateOf<String?>(null) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -103,7 +106,7 @@ internal fun PerformanceToolsSheet(
                             },
                             trailingContent = {
                                 Row {
-                                    IconButton(onClick = { renameBookmark = bookmark }) {
+                                    IconButton(onClick = { renameBookmarkId = bookmark.id }) {
                                         Icon(
                                             painterResource(R.drawable.ic_edit_24),
                                             contentDescription = stringResource(R.string.rename),
@@ -113,6 +116,7 @@ internal fun PerformanceToolsSheet(
                                         Icon(
                                             painterResource(R.drawable.ic_delete_24),
                                             contentDescription = stringResource(R.string.delete),
+                                            tint = MaterialTheme.colorScheme.error,
                                         )
                                     }
                                 }
@@ -121,6 +125,7 @@ internal fun PerformanceToolsSheet(
                     }
                 }
                 ReaderPanel.PAGE -> {
+                    CropPageAction(onCrop)
                     SectionTitle(R.string.page_layout)
                     LayoutRow(R.string.single_page, settings.readerLayout == ReaderLayout.SINGLE) {
                         onSettings(settings.copy(readerLayout = ReaderLayout.SINGLE))
@@ -141,6 +146,18 @@ internal fun PerformanceToolsSheet(
                     LayoutRow(R.string.fit_width, settings.pageFit == PageFit.WIDTH) {
                         onSettings(settings.copy(pageFit = PageFit.WIDTH))
                     }
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    SectionTitle(R.string.pdf_zoom)
+                    ListItem(headlineContent = {
+                        Text(stringResource(R.string.pdf_zoom_status, zoomPercent, settings.defaultZoomPercent))
+                    })
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        TextButton(
+                            onClick = { onSettings(settings.copy(defaultZoomPercent = zoomPercent)) },
+                            enabled = zoomPercent != settings.defaultZoomPercent,
+                        ) { Text(stringResource(R.string.save_pdf_zoom)) }
+                        TextButton(onClick = onResetZoom) { Text(stringResource(R.string.reset_pdf_zoom)) }
+                    }
                 }
                 ReaderPanel.GESTURE -> {
                     ToggleRow(R.string.page_turn_taps, settings.pageTurnTaps) {
@@ -154,6 +171,7 @@ internal fun PerformanceToolsSheet(
                     }
                 }
                 ReaderPanel.TOOLS -> {
+                    CropPageAction(onCrop)
                     ListItem(
                         modifier = Modifier.clickable {
                             onDismiss()
@@ -186,17 +204,28 @@ internal fun PerformanceToolsSheet(
             },
         )
     }
-    renameBookmark?.let { bookmark ->
-        BookmarkDialog(
-            initialValue = bookmark.title,
-            fallback = bookmark.title,
-            onDismiss = { renameBookmark = null },
-            onSave = {
-                onRenameBookmark(bookmark.id, it)
-                renameBookmark = null
-            },
-        )
+    reader.score.bookmarks.firstOrNull { it.id == renameBookmarkId }?.let { bookmark ->
+        key(bookmark.id) {
+            BookmarkDialog(
+                initialValue = bookmark.title,
+                fallback = bookmark.title,
+                onDismiss = { renameBookmarkId = null },
+                onSave = {
+                    onRenameBookmark(bookmark.id, it)
+                    renameBookmarkId = null
+                },
+            )
+        }
     }
+}
+
+@Composable
+private fun CropPageAction(onCrop: () -> Unit) {
+    ListItem(
+        modifier = Modifier.clickable(onClick = onCrop),
+        headlineContent = { Text(stringResource(R.string.crop_page)) },
+        leadingContent = { Icon(painterResource(R.drawable.ic_crop_24), contentDescription = null) },
+    )
 }
 
 @Composable
@@ -235,10 +264,10 @@ private fun BookmarkDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit,
 ) {
-    var value by remember(initialValue) { mutableStateOf(initialValue) }
+    var value by rememberSaveable { mutableStateOf(initialValue) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.add_bookmark)) },
+        title = { Text(stringResource(if (initialValue.isEmpty()) R.string.add_bookmark else R.string.rename)) },
         text = {
             OutlinedTextField(
                 value = value,

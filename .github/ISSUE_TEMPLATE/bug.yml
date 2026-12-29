@@ -1,8 +1,11 @@
-name: Bug report
-description: Report reproducible broken behavior
+name: "Bug report"
+description: "Report a reproducible problem"
 title: "[Bug] "
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: "Search existing issues first. Use a small reproducible example and remove private data. For sensitive reports, follow CONTRIBUTING.md instead of posting details here."
   - type: textarea
     id: behavior
     attributes:
@@ -13,7 +16,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: SeliaLists version
+      label: CodaCue version
       placeholder: 0.1.0-alpha.1
     validations:
       required: true
