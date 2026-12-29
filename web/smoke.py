@@ -48,11 +48,26 @@ def check_pen_takeover(p):
         send('pointercancel', 'touch', 41, .3);
         send('pointermove', 'pen', 42, .6);
         send('pointerup', 'pen', 42, .7);
+        const saved = ink.firstElementChild;
+        send('pointerdown', 'pen', 43, .2);
+        send('pointermove', 'pen', 43, .3);
+        const preview = ink.lastElementChild;
+        send('pointermove', 'pen', 43, .4);
+        send('pointerup', 'pen', 43, .5);
+        if (ink.firstElementChild !== saved || ink.lastElementChild !== preview)
+          throw Error('Drawing replaced a saved stroke or its preview');
+        send('pointerdown', 'pen', 44, .6);
+        send('pointermove', 'pen', 44, .7);
+        send('lostpointercapture', 'pen', 44, .8);
+        if (ink.firstElementChild !== saved || ink.lastElementChild !== preview)
+          throw Error('Lost pointer capture changed saved ink');
         return Array.from(ink.querySelectorAll('polyline'), line =>
           Array.from(line.points, point => Math.round(point.x / 100)));
       } finally { delete ink.setPointerCapture; }
     }""")
-    assert points == [[5, 6, 7]], points
+    assert points == [[5, 6, 7], [2, 3, 4, 5]], points
+    p.locator('#undo').click()
+    expect(p.locator('#ink polyline')).to_have_count(1)
     p.locator('#undo').click()
     expect(p.locator('#ink polyline')).to_have_count(0)
 def check_legacy(p, atlas):

@@ -559,12 +559,11 @@ refresh();
 function marks() {
   return docs.find((d) => d.id === activeId)?.ink?.[number] || [];
 }
-function drawInk(lines = marks()) {
+function drawLine(pts, line) {
   const svg = $("ink");
-  svg.replaceChildren();
-  for (const pts of lines) {
-    const p = document.createElementNS(svg.namespaceURI, "polyline");
-    p.setAttribute("points", pts.map((a) => a.join(",")).join(" "));
+  const p = line ?? document.createElementNS(svg.namespaceURI, "polyline");
+  p.setAttribute("points", pts.map((a) => a.join(",")).join(" "));
+  if (!line) {
     p.setAttribute("fill", "none");
     p.setAttribute("stroke", "#bb4032");
     p.setAttribute("stroke-width", "2.4");
@@ -573,14 +572,20 @@ function drawInk(lines = marks()) {
     p.setAttribute("stroke-linejoin", "round");
     svg.append(p);
   }
+  return p;
 }
 let stroke = null;
+function drawInk() {
+  $("ink").replaceChildren();
+  // Undo or a resize can detach the preview before the pointer goes up.
+  if (stroke) stroke.line = null;
+  for (const pts of marks()) drawLine(pts);
+}
 function setMarks(lines) {
   const d = docs.find((x) => x.id === activeId);
   if (!d) return;
   dirty();
   d.ink = { ...d.ink, [number]: lines };
-  drawInk();
 }
 $("pen").onclick = () => {
   const on = $("ink").classList.toggle("active");
@@ -616,10 +621,10 @@ function point(e) {
 }
 function cancelStroke() {
   if (!stroke) return;
-  const { pid } = stroke;
+  const { pid, line } = stroke;
   stroke = null;
+  line?.remove();
   if ($("ink").hasPointerCapture(pid)) $("ink").releasePointerCapture(pid);
-  drawInk();
 }
 $("ink").onpointerdown = (e) => {
   if (busy || !activeId || marks().length >= 400) return;
@@ -633,7 +638,7 @@ $("ink").onpointerdown = (e) => {
 $("ink").onpointermove = (e) => {
   if (stroke?.pid !== e.pointerId || stroke.pts.length >= 2500) return;
   stroke.pts.push(point(e));
-  drawInk([...marks(), stroke.pts]);
+  stroke.line = drawLine(stroke.pts, stroke.line);
 };
 $("ink").onpointercancel = $("ink").onlostpointercapture = (e) => {
   if (stroke?.pid === e.pointerId) cancelStroke();
@@ -645,9 +650,13 @@ $("ink").onpointerup = (e) => {
   if (s.id !== activeId || s.pg !== number) return;
   s.pts.push(point(e));
   setMarks([...marks(), s.pts]);
+  drawLine(s.pts, s.line);
 };
 $("undo").onclick = () => {
-  if (!busy && marks().length) setMarks(marks().slice(0, -1));
+  if (!busy && marks().length) {
+    setMarks(marks().slice(0, -1));
+    drawInk();
+  }
 };
 function download(blob, name) {
   const a = document.createElement("a"),
